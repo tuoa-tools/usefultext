@@ -79,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
         "(default); 1 = always read it as one column",
     )
     p.add_argument(
+        "--pdf",
+        choices=("auto", "ocr"),
+        default=d.pdf_reader,
+        help="auto = use a PDF's own text where it has it, and read tables row by row "
+        "(default); ocr = read every PDF page as a picture",
+    )
+    p.add_argument(
         "--keep-clipped",
         action="store_true",
         help="keep narrow text cut off at the photo's left/right edge (facing page)",
@@ -114,6 +121,7 @@ def settings_from_args(args) -> Settings:
         min_region_conf=args.region_conf,
         heading_height_ratio=args.heading_ratio,
         columns=args.columns,
+        pdf_reader=args.pdf,
         drop_clipped=not args.keep_clipped,
         det_box_thresh=args.box_thresh,
         strip_furniture=not args.keep_furniture,
@@ -218,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(summary.warnings)} warning(s):")
         for w in summary.warnings:
             print(f"  {w.message}")
-    outputs = "pages/*.txt, document.md, document.txt, document.jsonl, report.csv"
+    outputs = "pages/*.txt, document.md, document.txt, document.jsonl, report.csv, alt-text.csv"
     if settings.previews:
         outputs += ", previews/"
     print(f"Outputs in {args.out}/: {outputs}")

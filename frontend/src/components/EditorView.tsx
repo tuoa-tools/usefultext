@@ -290,6 +290,12 @@ function PageEditor({
     <div className="space-y-3">
       {bar}
       <ErrorText error={save.error ?? revert.error ?? ignore.error} />
+      {p.read.check.length > 0 && (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span className="font-medium">Compare this page with the picture:</span>{' '}
+          {p.read.check.join('; ')}.
+        </p>
+      )}
       {p.stale.length > 0 && (
         <details className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <summary className="cursor-pointer font-medium">

@@ -32,6 +32,8 @@ function page(
       sharpness: 90,
       rotation: 0,
       columns: 1,
+      method: '',
+      check: [],
       printed_page: null,
       n_regions: 3,
       n_lines: 3,

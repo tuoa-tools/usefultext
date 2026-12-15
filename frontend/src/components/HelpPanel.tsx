@@ -24,7 +24,10 @@ export default function HelpPanel() {
             In the editor, fix what the engine got wrong. Your changes are saved as you type and
             kept apart from the machine’s text — Revert brings a line back.
           </li>
-          <li>Export as Markdown, plain text, Word or the individual pages, or copy it all.</li>
+          <li>
+            Export as Markdown, plain text, Word, the individual pages or alt text for InDesign, or
+            copy it all.
+          </li>
         </ol>
       </section>
       <section>

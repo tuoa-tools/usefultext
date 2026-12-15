@@ -391,7 +391,8 @@ def render_markdown(lines: list[Line], heading_level: int = 2) -> str:
     prefix = "#" * max(1, heading_level)
     out: list[str] = []
     for line in lines:
-        if line.para_break_before and out:
+        # A table row stands alone, or Markdown would fold the rows together.
+        if (line.para_break_before or getattr(line, "row", False)) and out:
             out.append("")
         out.append(f"{prefix} {line.text}" if line.heading else line.text)
     return "\n".join(out)

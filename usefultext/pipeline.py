@@ -88,6 +88,9 @@ class PageRecord:
     )  # [{"text", "heading", "para_break_before", "column", "furniture", "regions": [idx...]}]
     regions: list = field(default_factory=list)  # [OcrRegion.to_dict() + "clipped"] full-res coords
 
+    method: str = ""  # PDF pages: "pdf" = its own text, "scan" = OCR; "" = read as a photo
+    check: list = field(default_factory=list)  # why a person should look at the page
+
     preview: str = ""  # upright JPEG, relative to the output folder ("previews/<id>.jpg")
     preview_width: int = 0
     preview_height: int = 0
@@ -240,6 +243,43 @@ def choose_orientation(
     return 0, trials
 
 
+def read_upright(
+    img: Image.Image, settings: Settings
+) -> tuple[OcrPageResult, int, str, dict[str, float]]:
+    """OCR a page the right way up: (the read, the degrees counter-clockwise it
+    was turned, why the first read looked wrong, the trial scores)."""
+
+    def read(im):
+        return ocr.ocr_image(
+            im,
+            use_cls=True,
+            min_region_conf=settings.min_region_conf,
+            box_thresh=settings.det_box_thresh,
+        )
+
+    result = read(img)
+    if not settings.auto_rotate:
+        return result, 0, "", {}
+    reason = looks_weak(result, settings)
+    if reason:
+        rotation, trials = choose_orientation(img, result, settings)
+        if rotation:
+            result = read(rotate(img, rotation))
+        return result, rotation, reason, trials
+    if result.flipped_fraction >= settings.flip_fraction:
+        # The read looks strong only because the classifier turned each line
+        # the right way up; the page itself is upside down and its reading
+        # order would come out reversed. Re-read it rotated.
+        reason = f"classifier flipped {result.flipped_fraction:.0%} of lines (upside down?)"
+        trials = {"0": round(result.score, 2)}
+        flipped = read(rotate(img, 180))
+        trials["180"] = round(flipped.score, 2)
+        if flipped.n_regions > 0 and flipped.flipped_fraction < settings.flip_fraction:
+            return flipped, 180, reason, trials
+        return result, 0, reason, trials
+    return result, 0, "", {}
+
+
 # --------------------------------------------------------------------------- #
 # One page
 # --------------------------------------------------------------------------- #
@@ -265,6 +305,10 @@ def process_page(
         fingerprint=fingerprint(source.path),
         processed_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
+    if source.is_pdf and settings.pdf_reader == "auto":
+        _process_pdf_page(rec, source, settings, preview_dir)
+        rec.elapsed = round(time.perf_counter() - t0, 2)
+        return rec
 
     img = load_source(source, settings)
     full_w, full_h = img.size
@@ -274,35 +318,7 @@ def process_page(
     rec.sharpness = sharpness if sharpness is not None else sharpness_score(img_d)
     rec.blurry = rec.sharpness < settings.blur_threshold
 
-    def read(im):
-        return ocr.ocr_image(
-            im,
-            use_cls=True,
-            min_region_conf=settings.min_region_conf,
-            box_thresh=settings.det_box_thresh,
-        )
-
-    result = read(img_d)
-    rotation = 0
-    if settings.auto_rotate:
-        reason = looks_weak(result, settings)
-        if reason:
-            rec.weak_reason = reason
-            rotation, rec.trials = choose_orientation(img_d, result, settings)
-            if rotation:
-                result = read(rotate(img_d, rotation))
-        elif result.flipped_fraction >= settings.flip_fraction:
-            # The read looks strong only because the classifier turned each
-            # line the right way up; the page itself is upside down and its
-            # reading order would come out reversed. Re-read it rotated.
-            rec.weak_reason = (
-                f"classifier flipped {result.flipped_fraction:.0%} of lines (upside down?)"
-            )
-            rec.trials = {"0": round(result.score, 2)}
-            flipped = read(rotate(img_d, 180))
-            rec.trials["180"] = round(flipped.score, 2)
-            if flipped.n_regions > 0 and flipped.flipped_fraction < settings.flip_fraction:
-                result, rotation = flipped, 180
+    result, rotation, rec.weak_reason, rec.trials = read_upright(img_d, settings)
     rec.rotation = rotation
     rec.width, rec.height = rotated_size((full_w, full_h), rotation)
     if preview_dir is not None and settings.previews:
@@ -358,6 +374,48 @@ def process_page(
     rec.low_conf = not kept or rec.mean_conf < settings.min_page_conf
     rec.elapsed = round(time.perf_counter() - t0, 2)
     return rec
+
+
+def _process_pdf_page(
+    rec: PageRecord, source: PageSource, settings: Settings, preview_dir: Path | None
+) -> None:
+    """Fill the record from pdf_pages.py: one region per line, so the editor,
+    the corrections and every export treat the page like any other."""
+    from .pdf_pages import read_pdf_page
+
+    page = read_pdf_page(source.path, source.page_index, settings, image=True)
+    img, k = page.image, page.scale
+    img_d, rec.scale = downscale(img, settings.max_long_edge)
+    rec.width, rec.height = img.size
+    rec.method, rec.check = page.method, page.check
+    rec.sharpness = sharpness_score(img_d)
+    rec.blurry = page.method == "scan" and rec.sharpness < settings.blur_threshold
+    if preview_dir is not None and settings.previews:
+        preview_path = Path(preview_dir) / f"{rec.id}.jpg"
+        rec.preview_width, rec.preview_height = write_preview(
+            img_d, preview_path, 0, settings.preview_long_edge, settings.preview_quality
+        )
+        rec.preview = str(preview_path)
+    for i, ln in enumerate(page.lines):
+        x0, y0, x1, y1 = (v * k for v in ln.bbox)
+        region = OcrRegion(ln.text, page.quality, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        rec.regions.append(dict(region.to_dict(), clipped=False))
+        rec.lines.append(
+            {
+                "text": ln.text,
+                "heading": ln.heading,
+                "para_break_before": ln.para_break_before,
+                "column": ln.column,
+                "row": ln.row,
+                "regions": [i],
+            }
+        )
+    rec.columns = max((ln.column for ln in page.lines), default=0) or 1
+    rec.text = render_text(rec.text_lines(skip_furniture=False))
+    rec.n_regions = len(page.lines)
+    rec.dropped_regions = page.dropped
+    rec.mean_conf = round(page.quality, 4) if page.lines else 0.0
+    rec.low_conf = not page.lines or rec.mean_conf < settings.min_page_conf
 
 
 # --------------------------------------------------------------------------- #

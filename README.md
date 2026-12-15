@@ -8,7 +8,7 @@ and export. OCR is RapidOCR on ONNX Runtime (CPU); the models ship inside the
 "Useful" family of tools from [tuoa-tools](https://github.com/tuoa-tools),
 alongside [UsefulMedia](https://github.com/tuoa-tools/usefulmedia).
 
-**Status:** version 0.3.0. Milestones 1 (the command line) and 2 (the app)
+**Status:** version 0.4.0. Milestones 1 (the command line) and 2 (the app)
 are complete; Milestone 3 packages the app for a machine without Python.
 `PROJECT_DOCS/BRIEF.md` is the specification, `PROJECT_DOCS/PLAN_M2.md` the
 record of how the app was built, `PROJECT_DOCS/PLAN_M3.md` the packaging.
@@ -85,7 +85,8 @@ The same pipeline runs from the command line:
   teaches the library; flags only, never automatic corrections. Two-column
   pages read column by column (see below).
 - **Export.** Copy all the text; download Markdown, plain text, the per-page
-  text files as a zip, JSONL, CSV or Word (`.docx`); open the folder.
+  text files as a zip, JSONL, CSV, Word (`.docx`) or alt text for InDesign
+  (CSV, see below); open the folder.
 - **Settings.** The library folder; copy or move for files named by path;
   columns (detect, or always one); PDF resolution; the read-quality gate;
   the blur threshold; the ignored words. A document can override the
@@ -108,6 +109,7 @@ layout:
 | `document.md` | all pages with `## Page N` markers, best-effort `##` headings, paragraph breaks, and a `> ⚠` note on pages that read poorly |
 | `document.txt` | all pages as plain text with `--- page N (photo) ---` separators |
 | `document.jsonl` | one line per text region: `page, page_id, printed_page, source, line, order, role (body/header/footer), column (0 = full width), text, conf, bbox, clipped, low_conf_page, corrected, corrected_line` (bbox in full-resolution pixels of the upright page; `text` is always the raw OCR) |
+| `alt-text.csv` | per page: `page, alt_text, document, document_page, check, characters` (see "PDFs, tables and alt text") |
 | `report.csv` | per page: `id, filename, printed_page, regions, mean_conf, low_conf, sharpness, blurry, rotation, columns, dropped_regions, clipped_regions, furniture_lines, corrected_lines, elapsed_s, status, error, preview` |
 | `previews/<id>.jpg` | an upright JPEG of each page (1600 px long edge), rotated as the read decided — what the editor shows; `--no-previews` skips them on the command line |
 | `state.json` | the pipeline's results per page; a re-run skips pages already read (`--force` redoes them) |
@@ -116,6 +118,47 @@ layout:
 
 Every file is rewritten after each page, so an interrupted run leaves a
 complete, consistent output for the pages finished so far.
+
+## PDFs, tables and alt text
+
+A PDF page is read from its own text where it has any; a scanned page is read
+by OCR. Either way a table is read one row to a line, so columns never run
+together:
+
+```
+Row 1: Item; Cost; Notes.
+Row 2: Chairs; 1,250; blank.
+```
+
+Row numbers start again with each table and each page. Nothing is carried over
+from another page, and a heading row is read only where it is printed. The
+only words added are the row number, `blank` (an empty cell), `as above` (a
+merged cell that covers the row), `over 2 columns` (a heading that groups
+columns), `[redacted]` (a solid black bar) and `[not readable]` (a cell with
+marks in it that gave no text).
+
+**Redactions.** Text that is still in a PDF underneath a black box is never
+transcribed: every word is checked against a picture of the page, and the page
+is marked for checking. The PDF itself still holds that text. White or grey
+boxes, pen strokes and blurring are not recognised as redactions.
+
+**Alt text for InDesign** (`alt-text.csv`) has one row per page with the whole
+page in one cell, corrections applied, for a script that adds it to placed PDF
+pages. Match on `document` and `document_page`: the PDF's file name as it was
+added, and its own page number. `check` says why to compare a page with the
+original before using it; every scan has one. Pages with no text are left out.
+
+Tables are found by their drawn grid, or by the white space between columns.
+Where the layout leaves something in doubt it is named in `check`, not guessed.
+Photos (jpg, heic ...) of tables are still read line by line. `--pdf ocr`, or
+"Read every page as a picture" in Settings, turns all of this off.
+
+Two commands work on a folder of PDFs without the app:
+
+```
+python -m usefultext.table_check "folder"                  # counts only, never any text
+python -m usefultext.transcript "folder" --out "output"    # alt text: ready, and to check
+```
 
 ## Corrections and warnings
 
@@ -159,7 +202,7 @@ random (UUIDs, hashes, no digits) the EXIF DateTimeOriginal is used instead.
 `--sort name|time` overrides this; `--sort printed` reads the pages first,
 then orders them by the page numbers found in running headers/footers,
 printing the mapping with a note for every guess. Other flags: `--force`,
-`--columns auto|1`, `--no-rotate`, `--keep-clipped`, `--keep-furniture`,
+`--columns auto|1`, `--pdf auto|ocr`, `--no-rotate`, `--keep-clipped`, `--keep-furniture`,
 `--no-previews`, and the thresholds below (`--min-conf`, `--region-conf`,
 `--blur-threshold`, `--heading-ratio`, `--box-thresh`, `--max-edge`).
 `--help` lists them all.
@@ -260,7 +303,8 @@ tag and publishes the artefacts.
 
 ```
 usefultext/          the pipeline: ocr, preprocess, inputs, pipeline, layout, furniture, checks,
-                     corrections, spellcheck, outputs, docx_export, fileio, settings; cli.py
+                     corrections, spellcheck, outputs, docx_export, fileio, settings; cli.py;
+                     pdf_pages, tables, scan_tables, redactions (PDFs); table_check, transcript
 app/                 the app: main (API), library, worker, spell, config, paths, desktop,
                      launcher, window; static/ is the built UI
 frontend/            React 19, TypeScript, Vite, Tailwind, TanStack Query
@@ -290,6 +334,6 @@ generations and read worse; the medium models are 8× slower for no gain.
 
 Known gaps (see the brief's v2 list): no deskew or perspective correction
 (so a two-column page photographed at an angle reads as one column),
-born-digital PDFs are OCR'd rather than read from their text layer, and page
+tables in photos are read line by line, and page
 order cannot be recovered when files have random names and identical
 timestamps.

@@ -25,6 +25,8 @@ export interface Health {
 export type AddMode = 'copy' | 'move';
 /** How pages are laid out when read: split at a clear gutter, or always one column. */
 export type Columns = 'auto' | '1';
+/** PDFs: their own text with tables row by row, or every page read as a picture. */
+export type PdfReader = 'auto' | 'ocr';
 
 export interface AppSettings {
   library_dir: string | null;
@@ -34,6 +36,7 @@ export interface AppSettings {
   min_page_conf: number;
   blur_threshold: number;
   columns: Columns;
+  pdf_reader: PdfReader;
   default_library_dir: string;
   /** The pipeline's calibrated defaults, for "reset" hints. */
   defaults: Record<string, unknown>;
@@ -112,6 +115,10 @@ export interface PageRead {
   rotation: number;
   /** Text columns found on the page; 2 or more means it was read column by column. */
   columns: number;
+  /** PDF pages: 'pdf' = its own text, 'scan' = OCR; '' = read as a photo. */
+  method: '' | 'pdf' | 'scan';
+  /** Why a person should look at the page; empty when nothing is in doubt. */
+  check: string[];
   printed_page: number | null;
   n_regions: number;
   n_lines: number;
@@ -285,6 +292,7 @@ export const updateDocument = (
     min_page_conf?: number;
     blur_threshold?: number;
     columns?: Columns;
+    pdf_reader?: PdfReader;
   }
 ) => request<Document>('PUT', `/api/documents/${id}`, body);
 
@@ -340,7 +348,7 @@ export const revertLine = (id: string, pageId: string, index: number) =>
   request<Line>('DELETE', `/api/documents/${id}/pages/${pageId}/lines/${index}`);
 
 // --- exports ---
-export type ExportKind = 'md' | 'txt' | 'jsonl' | 'csv' | 'pages.zip' | 'docx';
+export type ExportKind = 'md' | 'txt' | 'jsonl' | 'csv' | 'alt-text' | 'pages.zip' | 'docx';
 export const exportUrl = (id: string, kind: ExportKind) =>
   `${API_BASE}/api/documents/${id}/export/${kind}`;
 /** Copy-all: the pages' text with nothing else, corrections applied. */

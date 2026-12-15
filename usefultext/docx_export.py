@@ -33,9 +33,11 @@ def _paragraphs(lines) -> list[tuple[str, str]]:
             flush()
             out.append(("heading", ln.text))
             continue
-        if ln.para_break_before:
+        if ln.para_break_before or ln.row:
             flush()
         body.append(ln.text)
+        if ln.row:
+            flush()
     flush()
     return out
 

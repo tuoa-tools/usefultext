@@ -44,6 +44,8 @@ const page: PageDetail = {
     sharpness: 90,
     rotation: 0,
     columns: 1,
+    method: 'scan',
+    check: ['scanned: read by OCR (read quality 0.98)'],
     printed_page: null,
     n_regions: 2,
     n_lines: 2,

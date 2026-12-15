@@ -42,6 +42,7 @@ from app.worker import Worker
 from usefultext import Settings, __version__
 from usefultext.corrections import Corrections
 from usefultext.docx_export import build_docx
+from usefultext.outputs import alt_text_csv
 from usefultext.preprocess import heif_error, register_heif
 
 COOKIE = "usefultext_token"
@@ -180,6 +181,7 @@ class SettingsUpdate(BaseModel):
     min_page_conf: float | None = Field(default=None, ge=0.0, le=1.0)
     blur_threshold: float | None = Field(default=None, ge=0.0)
     columns: Literal["auto", "1"] | None = None
+    pdf_reader: Literal["auto", "ocr"] | None = None
 
 
 class DocumentCreate(BaseModel):
@@ -192,6 +194,7 @@ class DocumentUpdate(BaseModel):
     min_page_conf: float | None = Field(default=None, ge=0.0, le=1.0)
     blur_threshold: float | None = Field(default=None, ge=0.0)
     columns: Literal["auto", "1"] | None = None
+    pdf_reader: Literal["auto", "ocr"] | None = None
 
 
 class AddPathRequest(BaseModel):
@@ -332,6 +335,8 @@ def _page_view(
             "sharpness": record.sharpness,
             "rotation": record.rotation,
             "columns": record.columns,
+            "method": record.method,
+            "check": record.check,
             "printed_page": record.printed_page,
             "n_regions": record.n_regions,
             "n_lines": len(record.lines),
@@ -435,6 +440,7 @@ def _settings_view(request: Request) -> dict:
         "min_page_conf": c.min_page_conf,
         "blur_threshold": c.blur_threshold,
         "columns": c.columns,
+        "pdf_reader": c.pdf_reader,
         "default_library_dir": str(default_library_dir()),
         "defaults": Settings().to_dict(),
     }
@@ -458,7 +464,7 @@ async def update_settings(req: SettingsUpdate, request: Request) -> dict:
             raise HTTPException(422, lib_error)
         c.library_dir = str(path)
         state.library, state.library_error = library, None
-    for key in ("add_mode", "pdf_dpi", "min_page_conf", "blur_threshold", "columns"):
+    for key in ("add_mode", "pdf_dpi", "min_page_conf", "blur_threshold", "columns", "pdf_reader"):
         value = getattr(req, key)
         if value is not None:
             setattr(c, key, value)
@@ -532,7 +538,7 @@ async def update_document(doc_id: str, req: DocumentUpdate, request: Request) ->
     lib, job = _job(request, doc_id)
     if req.title is not None:
         job.title = req.title.strip()
-    for key in ("pdf_dpi", "min_page_conf", "blur_threshold", "columns"):
+    for key in ("pdf_dpi", "min_page_conf", "blur_threshold", "columns", "pdf_reader"):
         value = getattr(req, key)
         if value is not None:
             job.settings[key] = value
@@ -547,7 +553,7 @@ def _save_upload(upload: UploadFile, folder: Path) -> tuple[Path, str]:
     dest = unique_path(folder, name)  # two "a.jpg" in one batch must not collide here
     with dest.open("wb") as out:
         shutil.copyfileobj(upload.file, out)
-    return dest, name
+    return dest, Path(upload.filename or name).name  # its own name, for the alt text CSV
 
 
 @app.post("/api/documents/{doc_id}/files", status_code=201)
@@ -832,6 +838,14 @@ def _docx(lib: Library, job: Job, settings: Settings) -> bytes:
     return build_docx(job.title, recs, len(job.included()), settings, Corrections.load(job.folder))
 
 
+def _alt_text(lib: Library, job: Job) -> bytes:
+    """Made when asked for, so it exists for documents read by an older version."""
+    records = lib.records(job)
+    recs = [records[e.id] for e in job.included() if records.get(e.id) is not None]
+    recs.sort(key=lambda r: r.page)
+    return alt_text_csv(recs, job.sources(), Corrections.load(job.folder)).encode("utf-8")
+
+
 def _export_bytes(path: Path) -> bytes | None:
     try:
         return path.read_bytes()
@@ -860,6 +874,10 @@ async def export(doc_id: str, kind: str, request: Request, plain: bool = False) 
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             headers=headers,
         )
+    if kind == "alt-text":
+        data = await asyncio.to_thread(_locked, lock, _alt_text, lib, job)
+        headers = {"Content-Disposition": f'attachment; filename="{stem} alt text.csv"'}
+        return Response(data, media_type="text/csv; charset=utf-8", headers=headers)
     if kind == "txt" and plain:
         text = await asyncio.to_thread(
             _locked, lock, _plain_text, lib, job, _settings(request, job)

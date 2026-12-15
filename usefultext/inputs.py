@@ -30,6 +30,7 @@ class PageSource:
     page_index: int = 0  # 0-based page within a PDF; 0 for images
     n_pages: int = 1
     base: Path | None = None  # keys are relative to this folder (the app's document folder)
+    document: str | None = None  # the file's own name, if it was renamed when added
     id: str | None = None  # the app's stable page id; previews and corrections are keyed by it
 
     @property

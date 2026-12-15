@@ -22,6 +22,7 @@ class AppConfig:
     min_page_conf: float = 0.70
     blur_threshold: float = 65.0
     columns: str = "auto"  # auto = split a page at a clear gutter; "1" = always one column
+    pdf_reader: str = "auto"  # auto = a PDF's own text, tables row by row; "ocr" = as pictures
 
     def pipeline_overrides(self) -> dict:
         """The subset that maps onto usefultext.Settings."""
@@ -30,6 +31,7 @@ class AppConfig:
             "min_page_conf": self.min_page_conf,
             "blur_threshold": self.blur_threshold,
             "columns": self.columns,
+            "pdf_reader": self.pdf_reader,
         }
 
     @classmethod

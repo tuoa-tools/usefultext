@@ -174,6 +174,44 @@ deskew.
 ## 7. Parking lot (v2)
 
 Deskew/perspective correction (also what a two-column page photographed at
-an angle needs — it falls back to one column now); reading born-digital PDFs
-from their text layer instead of OCR; search across the library; table
-detection (resist); local RAG over the JSONL.
+an angle needs — it falls back to one column now); search across the library;
+local RAG over the JSONL.
+
+## 8. Version 0.4.0: PDFs, tables, alt text (2026-12-16)
+
+**Done.** `pdf_pages.py` reads one PDF page as lines and is used by the app,
+the command line and `transcript.py` alike; `process_page` sends PDF pages to
+it unless `pdf_reader` is "ocr". `tables.py` finds tables (drawn grid, else
+white space), `scan_tables.py` does the same for scans, `redactions.py` decides
+what can be seen. `outputs.alt_text_csv` is the InDesign export. This takes
+"reading born-digital PDFs" and "table detection" off the parking lot.
+
+**Learned.**
+
+- Word and Excel draw a shaded cell as three pieces; the thin strips of
+  padding looked like columns (`without_padding`).
+- A spreadsheet can set a right-aligned number closer to the next column than
+  a space is wide; only alignment down the rows separates them.
+- Spreadsheet cells are bottom-aligned by default, so the first lines of a
+  wrapped cell come above the rest of its row. Lines are joined only when they
+  sit closer together than rows do; otherwise they stay apart and are marked.
+- Redrawing a page (`show_pdf_page`) drops annotations, and a black box can be
+  one. The picture that words are checked against is taken first.
+- A cell with ink in it must never be reported as blank.
+- The smoke test's pages had their own text, so it would have stopped
+  exercising the OCR models; one page is now a picture.
+
+- The window came up blank in v0.3.1: pywebview creates its `api` object empty
+  and fills it a moment later, and calling `token()` in between crashed the
+  page. The API checks could not see it, so `smoke_bundle.py --window` now
+  opens the real window. Run it on a Mac before every release.
+
+**Still to do.**
+
+- Run the release workflow on a branch (`workflow_dispatch`) before tagging:
+  only the Intel Mac build has been tried.
+- Scanned tables without gridlines can run close columns together.
+- Tables in photos (not PDFs) are still read line by line.
+- Markdown and Word get one line per row, not real tables.
+- PyMuPDF is AGPL and this project is MIT: check what that means for the
+  packaged downloads.

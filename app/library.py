@@ -87,6 +87,7 @@ class PageEntry:
     excluded: bool = False
     added_at: str = ""
     replaced_from: str | None = None  # the photo this one replaced (kept in photos/)
+    original: str = ""  # the file's name before it was made safe and unique in photos/
     sharpness: float | None = None  # from the pre-check when it was added
 
     def to_dict(self) -> dict:
@@ -99,7 +100,12 @@ class PageEntry:
 
     def source(self, folder: Path) -> PageSource:
         return PageSource(
-            folder / self.file, self.page_index, self.n_pages, base=folder, id=self.id
+            folder / self.file,
+            self.page_index,
+            self.n_pages,
+            base=folder,
+            document=self.original or None,
+            id=self.id,
         )
 
     def label(self, folder: Path) -> str:
@@ -240,7 +246,14 @@ class Library:
             n = pdf_page_count(dest) if dest.suffix.lower() in SUPPORTED_PDF_EXTS else 1
             for i in range(n):
                 new.append(
-                    PageEntry(id=new_id("p"), file=rel, page_index=i, n_pages=n, added_at=now())
+                    PageEntry(
+                        id=new_id("p"),
+                        file=rel,
+                        page_index=i,
+                        n_pages=n,
+                        added_at=now(),
+                        original=name,
+                    )
                 )
 
         scores = sharpness_precheck([e.source(job.folder) for e in new], settings)
@@ -256,6 +269,7 @@ class Library:
                 retake.page_index,
                 retake.n_pages,
             )
+            target_entry.original = retake.original
             target_entry.sharpness, target_entry.added_at = retake.sharpness, retake.added_at
             self._forget_record(job, old_key)
             pos = job.pages.index(target_entry) + 1

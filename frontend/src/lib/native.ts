@@ -17,8 +17,11 @@ declare global {
   }
 }
 
+/** Null until the bridge is complete: pywebview puts an empty `api` object there first and
+ *  adds the functions a moment later, so finding the object is not enough. */
 export function nativeDialogs(): NativeDialogs | null {
-  return typeof window === 'undefined' ? null : (window.pywebview?.api ?? null);
+  const api = typeof window === 'undefined' ? null : window.pywebview?.api;
+  return typeof api?.token === 'function' && typeof api.pick_folder === 'function' ? api : null;
 }
 
 /** The window's dialogs once the bridge is ready (pywebview announces it after load). */
@@ -28,6 +31,7 @@ export function useNativeDialogs(): NativeDialogs | null {
     if (api) return;
     const ready = () => setApi(nativeDialogs());
     window.addEventListener('pywebviewready', ready);
+    ready(); // it may have become ready between the first render and now
     return () => window.removeEventListener('pywebviewready', ready);
   }, [api]);
   return api;
