@@ -240,6 +240,43 @@ def choose_orientation(
     return 0, trials
 
 
+def read_upright(
+    img: Image.Image, settings: Settings
+) -> tuple[OcrPageResult, int, str, dict[str, float]]:
+    """OCR a page the right way up: (the read, the degrees counter-clockwise it
+    was turned, why the first read looked wrong, the trial scores)."""
+
+    def read(im):
+        return ocr.ocr_image(
+            im,
+            use_cls=True,
+            min_region_conf=settings.min_region_conf,
+            box_thresh=settings.det_box_thresh,
+        )
+
+    result = read(img)
+    if not settings.auto_rotate:
+        return result, 0, "", {}
+    reason = looks_weak(result, settings)
+    if reason:
+        rotation, trials = choose_orientation(img, result, settings)
+        if rotation:
+            result = read(rotate(img, rotation))
+        return result, rotation, reason, trials
+    if result.flipped_fraction >= settings.flip_fraction:
+        # The read looks strong only because the classifier turned each line
+        # the right way up; the page itself is upside down and its reading
+        # order would come out reversed. Re-read it rotated.
+        reason = f"classifier flipped {result.flipped_fraction:.0%} of lines (upside down?)"
+        trials = {"0": round(result.score, 2)}
+        flipped = read(rotate(img, 180))
+        trials["180"] = round(flipped.score, 2)
+        if flipped.n_regions > 0 and flipped.flipped_fraction < settings.flip_fraction:
+            return flipped, 180, reason, trials
+        return result, 0, reason, trials
+    return result, 0, "", {}
+
+
 # --------------------------------------------------------------------------- #
 # One page
 # --------------------------------------------------------------------------- #
@@ -274,35 +311,7 @@ def process_page(
     rec.sharpness = sharpness if sharpness is not None else sharpness_score(img_d)
     rec.blurry = rec.sharpness < settings.blur_threshold
 
-    def read(im):
-        return ocr.ocr_image(
-            im,
-            use_cls=True,
-            min_region_conf=settings.min_region_conf,
-            box_thresh=settings.det_box_thresh,
-        )
-
-    result = read(img_d)
-    rotation = 0
-    if settings.auto_rotate:
-        reason = looks_weak(result, settings)
-        if reason:
-            rec.weak_reason = reason
-            rotation, rec.trials = choose_orientation(img_d, result, settings)
-            if rotation:
-                result = read(rotate(img_d, rotation))
-        elif result.flipped_fraction >= settings.flip_fraction:
-            # The read looks strong only because the classifier turned each
-            # line the right way up; the page itself is upside down and its
-            # reading order would come out reversed. Re-read it rotated.
-            rec.weak_reason = (
-                f"classifier flipped {result.flipped_fraction:.0%} of lines (upside down?)"
-            )
-            rec.trials = {"0": round(result.score, 2)}
-            flipped = read(rotate(img_d, 180))
-            rec.trials["180"] = round(flipped.score, 2)
-            if flipped.n_regions > 0 and flipped.flipped_fraction < settings.flip_fraction:
-                result, rotation = flipped, 180
+    result, rotation, rec.weak_reason, rec.trials = read_upright(img_d, settings)
     rec.rotation = rotation
     rec.width, rec.height = rotated_size((full_w, full_h), rotation)
     if preview_dir is not None and settings.previews:
