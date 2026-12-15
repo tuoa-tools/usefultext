@@ -6,6 +6,9 @@
     python scripts/smoke_bundle.py --pages fixtures/derived -- dist/UsefulText/UsefulText
     python scripts/smoke_bundle.py --synthetic -- build/windows/python/python.exe -m app.launcher
 
+`--window` also opens the app's own window and checks that the page draws in it: run it on
+a real Mac before a release, because the other checks only use the API.
+
 `--synthetic` makes a two-page PDF with PyMuPDF instead of needing the sample photos (CI).
 
 Starts it with a scratch app-data folder in server-only mode, chooses a scratch library,
@@ -82,6 +85,11 @@ def main() -> int:
     ap.add_argument("command", nargs="+", help="the app's executable (and arguments)")
     ap.add_argument("--pages", default=str(ROOT / "Documents"), help="folder of page photos")
     ap.add_argument("--synthetic", action="store_true", help="make a test PDF instead")
+    ap.add_argument(
+        "--window",
+        action="store_true",
+        help="open the app's real window and check the page draws in it (needs a desktop)",
+    )
     ap.add_argument("--timeout", type=float, default=300.0, help="seconds to wait for the read")
     args = ap.parse_args()
 
@@ -98,7 +106,8 @@ def main() -> int:
         data_dir = Path(tmp) / "appdata"
         library = Path(tmp) / "Library"
         env = dict(os.environ, USEFULTEXT_DATA_DIR=str(data_dir))
-        proc = subprocess.Popen([*args.command, "--no-browser"], env=env)
+        show = ["--window"] if args.window else ["--no-browser"]
+        proc = subprocess.Popen([*args.command, *show], env=env)
         instance = data_dir / "instance.json"
         info = None
         for _ in range(600):  # a cold bundle on a slow disk can take a while
@@ -135,6 +144,20 @@ def main() -> int:
             if engine["state"] != "ready":
                 print(f"FAIL: engine {engine}", file=sys.stderr)
                 ok = False
+            if args.window:
+                # Only a page that has drawn asks for the library (this script hasn't yet).
+                # v0.3.1's window came up blank while every API check passed.
+                log = data_dir / "app.log"
+                drew = False
+                for _ in range(200):
+                    drew = '"GET /api/library ' in log.read_text(encoding="utf-8")
+                    if drew:
+                        break
+                    time.sleep(0.1)
+                print(f"window: {'drew the library' if drew else 'BLANK'}")
+                if not drew:
+                    print("FAIL: the window is blank", file=sys.stderr)
+                    ok = False
             doc = call(port, token, "POST", "/api/library", {"title": "Smoke test"})
             added = call(
                 port,

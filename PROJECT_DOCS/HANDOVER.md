@@ -201,6 +201,11 @@ what can be seen. `outputs.alt_text_csv` is the InDesign export. This takes
 - The smoke test's pages had their own text, so it would have stopped
   exercising the OCR models; one page is now a picture.
 
+- The window came up blank in v0.3.1: pywebview creates its `api` object empty
+  and fills it a moment later, and calling `token()` in between crashed the
+  page. The API checks could not see it, so `smoke_bundle.py --window` now
+  opens the real window. Run it on a Mac before every release.
+
 **Still to do.**
 
 - Run the release workflow on a branch (`workflow_dispatch`) before tagging:

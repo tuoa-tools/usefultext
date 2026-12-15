@@ -33,6 +33,7 @@ v0.4.0:
 - **Redactions**: solid black bars read as "[redacted]", and text left in a PDF underneath one is
   never transcribed.
 - Pages worth comparing with the original say why.
+- Fixed: the app's window could open blank (since v0.3.1). An error now shows a message instead.
 - Dates at the top of letters are no longer taken for page numbers.
 
 PDFs you have already read keep their old text until you choose "Read again". Corrections on
