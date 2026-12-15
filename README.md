@@ -37,7 +37,7 @@ The engine and its models are inside; nothing is downloaded or uploaded.
 
 - **The source code in this repository** is under the [MIT licence](LICENSE).
 - **The packaged downloads** also contain [PyMuPDF](https://github.com/pymupdf/PyMuPDF)
-  (AGPL-3.0) and [x265](https://bitbucket.org/multicoreware/x265_git) (GPL-2.0 or later,
+  (AGPL-3.0) and [x265](https://github.com/Multicorewareinc/x265) (GPL-2.0 or later,
   inside the HEIC photo support), so each download as a whole is offered under the
   [AGPL-3.0](packaging/licences/AGPL-3.0.txt).
 

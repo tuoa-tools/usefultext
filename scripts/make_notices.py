@@ -39,6 +39,8 @@ STATED = {
     "pymupdf": "AGPL-3.0",  # dual licensed; this is the one we use it under
     "pillow-heif": "BSD-3-Clause; with x265 (GPL-2.0 or later), libheif, libde265 (LGPL-3.0)",
 }
+# pillow-heif lists what its ready-made build contains, x265 and its source among them.
+X265_SOURCE = re.compile(r"Name: x265\n(?:(?!Name: ).*\n)*?\s*Source code: (https://\S+)")
 LICENCE_FILE = re.compile(r"(licen[cs]e|copying|notice)", re.IGNORECASE)
 RULE = "=" * 78
 
@@ -207,7 +209,7 @@ def build(frontend: Path | None = ROOT / "frontend") -> str:
     ]
     if sys.platform != "win32":  # Windows uses Python's own program instead
         listing.append(_entry("PyInstaller bootloader", "GPL-2.0 or later, with an exception"))
-    if not any("x265_git/src" in text for _, text in python):
+    if not any(X265_SOURCE.search(text) for _, text in python):
         raise MissingLicence("pillow-heif no longer says where x265's source is: check it")
     parts = [
         INTRO.format(

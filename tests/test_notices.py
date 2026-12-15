@@ -30,3 +30,14 @@ def test_a_missing_licence_text_stops_the_build(monkeypatch, tmp_path):
     monkeypatch.setattr(make_notices, "TEXTS", tmp_path)
     with pytest.raises(make_notices.MissingLicence):
         make_notices.build(frontend=None)
+
+
+@pytest.mark.parametrize(
+    "link", ["https://bitbucket.org/x/x265_git/src/4.2", "https://github.com/x/x265/tree/4.3"]
+)
+def test_x265_source_link_is_found_wherever_it_is(link):
+    """Its address changed between pillow-heif 1.7 and 1.9."""
+    listed = "Name: libheif\n  Source code: https://h\n\nName: x265\nLicense: GPLv2\n"
+    assert make_notices.X265_SOURCE.search(f"{listed}  Source code: {link}\n").group(1) == link
+    other = f"{listed}\nName: MinGW\n  Source code: {link}\n"
+    assert make_notices.X265_SOURCE.search(other) is None
