@@ -5,6 +5,7 @@ refresh_outputs, the writers and the corrections overlay are all real."""
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import shutil
@@ -298,6 +299,9 @@ def test_corrections_through_the_api(client, library):
     ]
     assert [r["corrected"] for r in rows] == [False, True, False]
     assert client.get(f"/api/documents/{doc_id}/export/csv").text.splitlines()[1].count(",") > 10
+    alt = client.get(f"/api/documents/{doc_id}/export/alt-text")
+    assert alt.status_code == 200 and "alt text.csv" in alt.headers["content-disposition"]
+    assert "First line, fixed." in alt.text and "page,alt_text,document,document_page" in alt.text
     z = client.get(f"/api/documents/{doc_id}/export/pages.zip")
     assert z.status_code == 200 and z.headers["content-type"] == "application/zip"
     assert client.delete(f"/api/documents/{doc_id}/pages/{pid}/lines/1").json()["origin"] == "ocr"
@@ -474,3 +478,18 @@ def test_columns_setting_for_the_app_and_per_document(client, library):
     assert main_module.merged_settings(client.app.state.config).columns == "1"
     job = client.app.state.library.get(doc_id)
     assert main_module.merged_settings(client.app.state.config, job).columns == "auto"
+
+
+def test_alt_text_names_the_file_as_it_was_added(client, library):
+    doc_id = make_doc(client, files=("8a Garden: plan.jpg", "8a Garden: plan.jpg"))
+    read_all(client, doc_id, 2)
+    rows = list(
+        csv.DictReader(client.get(f"/api/documents/{doc_id}/export/alt-text").text[1:].splitlines())
+    )
+    assert [r["document"] for r in rows] == ["8a Garden: plan.jpg"] * 2
+
+
+def test_pdf_reader_setting(client, library):
+    assert client.get("/api/settings").json()["pdf_reader"] == "auto"
+    assert client.put("/api/settings", json={"pdf_reader": "ocr"}).json()["pdf_reader"] == "ocr"
+    assert client.put("/api/settings", json={"pdf_reader": "x"}).status_code == 422

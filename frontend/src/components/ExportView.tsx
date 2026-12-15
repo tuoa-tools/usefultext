@@ -36,6 +36,11 @@ const DOWNLOADS: { kind: ExportKind; label: string; note: string }[] = [
     label: 'Word (.docx)',
     note: 'Headings, paragraphs and a page break between pages; notes on pages that read poorly.',
   },
+  {
+    kind: 'alt-text',
+    label: 'Alt text for InDesign (.csv)',
+    note: 'One row per page with its whole text, for a script that adds it to placed PDF pages. The “check” column says which pages to compare with the original first.',
+  },
 ];
 
 export default function ExportView({ doc }: { doc: Document }) {

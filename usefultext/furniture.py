@@ -45,8 +45,18 @@ def similar(a: str, b: str, threshold: float = 0.8) -> bool:
     return SequenceMatcher(None, a[:n], b[:n]).ratio() >= 0.9  # one copy cut short
 
 
+_MONTH = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+    r"(uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\b",
+    re.IGNORECASE,
+)
+
+
 def printed_number(text: str) -> int | None:
-    """The page number in a furniture line: a lone integer, or one at either end."""
+    """The page number in a furniture line: a lone integer, or one at either end.
+    A date ("12 March 2025" at the top of a letter) is not one."""
+    if _MONTH.search(text) and re.search(r"\b(19|20)\d\d\b", text):
+        return None
     nums = _INT.findall(text)
     if not nums:
         return None
@@ -112,7 +122,8 @@ def candidates(
     for i, position in ends:
         line = lines[i]
         text = line.get("text", "").strip()
-        if not text or len(text) > max_chars or line.get("heading"):
+        # A table's heading row can recur on every page; it is still part of the table.
+        if not text or len(text) > max_chars or line.get("heading") or line.get("row"):
             continue
         rel = _line_rel_y(record, line)
         if rel is None:

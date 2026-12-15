@@ -210,6 +210,8 @@ class ScanPage:
     dropped: int = 0  # runs the OCR saw but could not read
     unread: int = 0  # cells with something in them that gave no text
     stuck: bool = False  # text could not be separated at a cell edge
+    image: Image.Image | None = None  # the page as read: upright and straightened
+    scale: float = 1.0  # its pixels per point
 
 
 def read_scan(path, index: int, settings: Settings | None = None) -> ScanPage:
@@ -250,7 +252,9 @@ def read_scan(path, index: int, settings: Settings | None = None) -> ScanPage:
     )
     tables, outside = between_tables(lined, rest, w, 0.8)
     quality = sum(r.conf for r in regions) / len(regions) if regions else 0.0
-    return ScanPage(tables, outside, w, quality, len(bars), result.dropped_regions, unread, stuck)
+    return ScanPage(
+        tables, outside, w, quality, len(bars), result.dropped_regions, unread, stuck, img, k
+    )
 
 
 def page_width(path, index: int) -> float:

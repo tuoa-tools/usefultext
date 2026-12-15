@@ -40,6 +40,7 @@ class TextLine:
     heading: bool = False
     para_break_before: bool = False
     origin: str = "ocr"  # "ocr" | "human"
+    row: bool = False  # a row of a table
     index: int = -1  # index into PageRecord.lines (the same for lines a correction added)
 
 
@@ -142,14 +143,15 @@ def overlay(rec, *, skip_furniture: bool = True, corrections: Corrections | None
             continue
         heading = bool(ln.get("heading", False))
         brk = bool(ln.get("para_break_before", False))
+        row = bool(ln.get("row", False))
         if inherited is not None:
             brk, inherited = inherited, None
         corr = live.get(i)
         if corr is None:
-            out.append(TextLine(ln.get("text", ""), heading, brk, "ocr", i))
+            out.append(TextLine(ln.get("text", ""), heading, brk, "ocr", row, i))
             continue
         pieces = [piece.strip() for piece in corr.text.split("\n")]
         for j, piece in enumerate(piece for piece in pieces if piece):
             first = j == 0
-            out.append(TextLine(piece, heading and first, brk and first, "human", i))
+            out.append(TextLine(piece, heading and first, brk and first, "human", row, i))
     return out

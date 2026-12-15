@@ -39,6 +39,9 @@ def test_printed_number():
     assert printed_number("12") == 12
     assert printed_number("Chapter 3 of 12 sections") is None
     assert printed_number("no digits") is None
+    assert printed_number("12 March 2025") is None
+    assert printed_number("Letter of 3 Sept 2024") is None
+    assert printed_number("Marching on | 14") == 14
 
 
 def test_detects_alternating_footers_but_not_titles():

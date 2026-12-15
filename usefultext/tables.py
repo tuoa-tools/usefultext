@@ -69,6 +69,15 @@ class Table:
     # grid). Their text in `rows` is "", but they are not blank cells.
     merged: dict[tuple[int, int], tuple[int, int] | None] = field(default_factory=dict)
     doubts: set[str] = field(default_factory=set)
+    row_tops: list[float] = field(default_factory=list)
+
+    def row_box(self, r: int) -> Box:
+        """Where a row is on the page."""
+        x0, y0, x1, y1 = self.bbox
+        if not self.row_tops:
+            return self.bbox
+        last = r + 1 >= len(self.row_tops)
+        return (x0, self.row_tops[r], x1, y1 if last else self.row_tops[r + 1])
 
     @property
     def n_columns(self) -> int:
@@ -143,12 +152,14 @@ class TextPage:
     words: list[Word]  # visible ones only
     bars: list[Box]  # black bars: redactions
     hidden: int = 0  # words in the file that are covered up or invisible
+    image: object = None  # PIL image of it, upright, when asked for
 
 
-def open_page(page) -> TextPage:
+def open_page(page, image_scale: float = 0.0) -> TextPage:
     """The page upright with its visible words. The picture is taken before a
     sideways page is redrawn, because redrawing leaves out annotations, and a
-    black box can be one."""
+    black box can be one. With `image_scale` (pixels per point), also return a
+    colour picture of the page."""
     import numpy as np
     import pymupdf
 
@@ -159,11 +170,19 @@ def open_page(page) -> TextPage:
     pix = page.get_pixmap(matrix=zoom, colorspace=pymupdf.csGRAY, alpha=False)
     gray = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, : pix.width]
     gray = np.ascontiguousarray(np.rot90(gray, -turn // 90))
+    image = None
+    if image_scale:
+        from PIL import Image
+
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(image_scale, image_scale), alpha=False)
+        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        if turn:
+            image = image.rotate(-turn, expand=True)
     page = upright(page)
     every = [Word(*w[:5]) for w in page.get_text("words") if w[4].strip()]
     words = [w for w in every if not hidden(gray, RENDER_SCALE, (w.x0, w.y0, w.x1, w.y1))]
     bars = visible_bars(gray, RENDER_SCALE, words)
-    return TextPage(page, words, bars, len(every) - len(words))
+    return TextPage(page, words, bars, len(every) - len(words), image)
 
 
 def visible_bars(gray, scale: float, words: list[Word]) -> list[Box]:
@@ -427,7 +446,7 @@ def fill_grid(
                     if b[0] - 1 <= x <= b[2] and b[1] - 1 <= y <= b[3] and (i, j) != (r, c)
                 )
                 owners[(r, c)] = next(over, None)
-    return Table(rows, bbox, "lines", lefts, owners, doubts)
+    return Table(rows, bbox, "lines", lefts, owners, doubts, tops)
 
 
 def _distance(w: Word, box) -> float:
@@ -568,7 +587,7 @@ def _spaced_table(segs: list[list[Word]], height: float, page_width: float) -> T
             k = hits[0] if hits else min(range(len(cols)), key=lambda k: abs(s.cx - cols[k][0]))
             cells[k] = f"{cells[k]} {s.text}".strip()
         lines.append((_row_cy(row), cells))
-    rows, loose = _join_wrapped(lines, height)
+    rows, loose, first_lines = _join_wrapped(lines, height)
     if loose:
         doubts.add(LOOSE)
     if len(rows) < MIN_ROWS:
@@ -580,7 +599,8 @@ def _spaced_table(segs: list[list[Word]], height: float, page_width: float) -> T
         max(s.x1 for s in everything),
         max(s.y1 for s in everything),
     )
-    return Table(rows, bbox, "space", [c[0] for c in cols], {}, doubts)
+    tops = [min(s.y0 for s in segs[i]) for i in first_lines]
+    return Table(rows, bbox, "space", [c[0] for c in cols], {}, doubts, tops)
 
 
 def _overlap(s: Word, col: tuple[float, float]) -> bool:
@@ -589,7 +609,7 @@ def _overlap(s: Word, col: tuple[float, float]) -> bool:
 
 def _join_wrapped(
     lines: list[tuple[float, list[str]]], height: float
-) -> tuple[list[list[str]], bool]:
+) -> tuple[list[list[str]], bool, list[int]]:
     """Put the lines of wrapped cells back into one row.
 
     Lines inside a cell sit closer together than rows do, whichever way the
@@ -598,7 +618,8 @@ def _join_wrapped(
     only on that evidence, and never when both have figures in one column.
     Otherwise they stay apart: text in a row of its own is still right, text
     joined to the wrong row is not. The second value is True if a line that
-    may be part of its neighbour was left on its own."""
+    may be part of its neighbour was left on its own; the third is the line
+    each row starts at."""
     gaps = [b[0] - a[0] for a, b in pairwise(lines)]
     full = [
         gap
@@ -607,9 +628,11 @@ def _join_wrapped(
     ]
     row_gap = median(full) if len(full) >= 2 else None
 
-    out = [list(lines[0][1])]
+    out, starts = [list(lines[0][1])], [0]
     loose = False
-    for gap, (_, above), (_, cells) in zip(gaps, lines, lines[1:], strict=False):
+    for i, (gap, (_, above), (_, cells)) in enumerate(
+        zip(gaps, lines, lines[1:], strict=False), start=1
+    ):
         near = gap < WRAP_PITCH * height
         closer = row_gap is not None and gap < row_gap - 0.04 * height
         clash = any(_is_figure(a) and _is_figure(b) for a, b in zip(out[-1], cells, strict=True))
@@ -619,7 +642,8 @@ def _join_wrapped(
         if near and not (_looks_whole(above) and _looks_whole(cells)):
             loose = True
         out.append(list(cells))
-    return out, loose
+        starts.append(i)
+    return out, loose, starts
 
 
 def _looks_whole(cells: list[str]) -> bool:

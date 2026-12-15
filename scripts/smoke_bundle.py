@@ -45,10 +45,13 @@ def call(port: int, token: str, method: str, path: str, body: dict | None = None
 
 
 def write_synthetic_pdf(path: Path) -> None:
-    """Two born-digital pages of known text, so the smoke test needs no photos."""
+    """Two pages of known text, so the smoke test needs no photos. The first is a
+    picture, so the OCR engine has to read it; the second has its own text and a
+    table, so the PDF reader and its table finder are used too."""
     import pymupdf
 
     pdf = pymupdf.open()
+    page_rect = pymupdf.Rect(0, 0, 595, 842)
     for n in (1, 2):
         page = pdf.new_page(width=595, height=842)
         body = (
@@ -60,6 +63,16 @@ def write_synthetic_pdf(path: Path) -> None:
             f"Page {n} of 2."
         )
         page.insert_textbox(pymupdf.Rect(72, 72, 523, 770), body, fontsize=13, fontname="helv")
+        if n == 1:
+            picture = page.get_pixmap(dpi=200).tobytes("png")
+            pdf.delete_page(0)
+            pdf.new_page(width=595, height=842).insert_image(page_rect, stream=picture)
+            continue
+        for r, row in enumerate((("Item", "Cost"), ("Chairs", "1,250"), ("Phones", "900"))):
+            for c, text in enumerate(row):
+                box = pymupdf.Rect(72 + c * 150, 400 + r * 20, 222 + c * 150, 420 + r * 20)
+                page.draw_rect(box)
+                page.insert_text((box.x0 + 5, box.y1 - 6), text, fontsize=11)
     pdf.save(path)
     pdf.close()
 
@@ -155,6 +168,14 @@ def main() -> int:
             if text.count("## Page ") != view["included"]:
                 print("FAIL: export page count", file=sys.stderr)
                 ok = False
+            if args.synthetic:
+                alt = call(port, token, "GET", f"/api/documents/{doc['id']}/export/alt-text")
+                alt = alt.decode("utf-8")
+                for wanted in ("looked out at the sea", "Row 2: Chairs; 1,250.", "read by OCR"):
+                    if wanted not in alt:
+                        print(f"FAIL: alt text lacks {wanted!r}", file=sys.stderr)
+                        ok = False
+                print(f"export: alt text {len(alt)} chars")
             docx = call(port, token, "GET", f"/api/documents/{doc['id']}/export/docx")
             print(f"export: document.docx {len(docx)} bytes")
         finally:

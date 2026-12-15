@@ -8,6 +8,7 @@ consistent output set for the pages already read.
   document.md                 combined markdown, "## Page N" markers, best-effort headings
   document.txt                combined plain text, "--- page N (photo) ---" separators
   document.jsonl              one line per text region: {page, text, conf, bbox, ...}
+  alt-text.csv                per page: its whole text in one cell, for placing PDF pages
   report.csv                  per page: filename, regions, mean confidence, low_conf ...
   previews/<id>.jpg           upright preview per page (written by the pipeline)
 
@@ -98,7 +99,7 @@ def provenance(rec, total: int = 0, corrected: int = 0) -> str:
     if rec.status != "done":
         parts.append("could not be read")
     else:
-        parts.append(f"read quality {rec.mean_conf:.2f}")
+        parts.append(_how_read(rec))
         if rec.rotation:
             parts.append(f"rotated {rec.rotation}°")
         if rec.columns > 1:
@@ -108,6 +109,12 @@ def provenance(rec, total: int = 0, corrected: int = 0) -> str:
         if corrected:
             parts.append(f"{corrected} line{'s' if corrected != 1 else ''} corrected")
     return "[" + " · ".join(parts) + "]"
+
+
+def _how_read(rec) -> str:
+    if rec.method == "pdf" and rec.n_regions:
+        return "the PDF's own text"
+    return f"read quality {rec.mean_conf:.2f}"
 
 
 def _preamble(n_read: int, total: int) -> str:
@@ -152,6 +159,7 @@ def write_outputs(
     )
     _atomic_write(out_dir / "document.jsonl", document_jsonl(records, corrections))
     _atomic_write(out_dir / "report.csv", report_csv(records, corrections))
+    _atomic_write(out_dir / ALT_TEXT_FILE, alt_text_csv(records, sources, corrections))
 
 
 def _body(rec, settings: Settings | None, corrections: Corrections) -> str:
@@ -209,7 +217,7 @@ def document_markdown(
         parts.append(f"## Page {rec.page}")
         meta = [rec.label]
         if rec.status == "done":
-            meta.append(f"read quality {rec.mean_conf:.2f}")
+            meta.append(_how_read(rec))
             meta.append(f"{rec.n_regions} regions")
             if rec.rotation:
                 meta.append(f"rotated {rec.rotation}°")
@@ -272,6 +280,50 @@ def document_jsonl(records, corrections: Corrections | None = None) -> str:
             }
             lines.append(json.dumps(row, ensure_ascii=False))
     return "\n".join(lines) + ("\n" if lines else "")
+
+
+ALT_TEXT_FILE = "alt-text.csv"
+ALT_TEXT_COLUMNS = ["page", "alt_text", "document", "document_page", "check", "characters"]
+
+
+def alt_text_csv(records, sources: list[PageSource], corrections: Corrections | None = None) -> str:
+    """One row per page with its whole text in one cell, for a script that puts
+    it on the page as alt text (Adobe InDesign). Running headers and footers
+    stay in: they are on the page. `document` and `document_page` are the file
+    as it was added and its own page number, which is what to match on; `page`
+    is the place in this document. `check` says why to look before using it.
+
+    A page with no text is left out, because a blank cell can mean "clear the
+    alt text" to such a script."""
+    from .pdf_pages import flat_text
+
+    source_of = {s.key: s for s in sources}
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=ALT_TEXT_COLUMNS)
+    w.writeheader()
+    for rec in records:
+        src = source_of.get(rec.key)
+        if rec.status != "done" or src is None:
+            continue
+        text = flat_text(rec.text_lines(skip_furniture=False, corrections=corrections))
+        if not text:
+            continue
+        check = list(rec.check)
+        if src.is_pdf and not rec.method:
+            check.append("read as a picture: tables may run together (read it again)")
+        if not src.is_pdf:
+            check += quality_note(rec)
+        w.writerow(
+            {
+                "page": rec.page,
+                "alt_text": text,
+                "document": src.document or src.path.name,
+                "document_page": src.page_index + 1,
+                "check": "; ".join(check),
+                "characters": len(text),
+            }
+        )
+    return "\ufeff" + buf.getvalue()  # the mark tells Excel it is UTF-8
 
 
 REPORT_COLUMNS = [

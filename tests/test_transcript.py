@@ -1,19 +1,21 @@
 """Transcripts for alt text: rows, merged cells, letters and redactions."""
 
 import csv
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
 
+from usefultext.pdf_pages import flat_text, read_pdf_page, table_lines
 from usefultext.tables import Table, open_page
-from usefultext.transcript import CHECK, READY, main, read_page, table_text
+from usefultext.transcript import CHECK, READY, main
 
 
 def read(doc, tmp_path, index=0):
     path = tmp_path / "x.pdf"
     doc.save(path)
-    with pymupdf.open(path) as saved:
-        return read_page(path, saved, index)
+    page = read_pdf_page(path, index)
+    return SimpleNamespace(text=flat_text(page.lines), check=page.check)
 
 
 def new_page(doc=None):
@@ -33,7 +35,7 @@ def test_rows_blanks_and_numbering():
         "space",
         [],
     )
-    assert table_text(table) == [
+    assert [ln.text for ln in table_lines(table)] == [
         "Row 1: Counselling; 480,200; blank.",
         "Row 2: blank.",
         "Row 3: Ends.; blank; x.",
@@ -205,3 +207,14 @@ def test_csvs_number_pages_through_the_files_and_are_not_overwritten(tmp_path, c
     assert rows(READY) == [("1", "1.pdf", "1"), ("2", "1.pdf", "2"), ("4", "10.pdf", "1")]
     assert rows(CHECK) == [("3", "2.pdf", "1")]
     assert main([str(folder), "--out", str(out)]) == 3
+
+
+def test_a_redaction_over_two_lines_is_said_once(tmp_path):
+    doc, page = new_page()
+    for i, text in enumerate(("We have worked closely with", "since 2019 and support the review.")):
+        page.insert_text((60, 80 + i * 14), text, fontsize=11)
+    page.draw_rect(pymupdf.Rect(205, 70, 300, 83), fill=(0, 0, 0))
+    page.draw_rect(pymupdf.Rect(20, 84, 56, 97), fill=(0, 0, 0))
+    assert read(doc, tmp_path).text == (
+        "We have worked closely with [redacted] since 2019 and support the review."
+    )

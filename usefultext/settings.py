@@ -15,6 +15,8 @@ class Settings:
     # --- inputs -------------------------------------------------------------
     pdf_dpi: int = OCR_DPI              # render resolution for PDF pages
     pdf_max_pixels: int = 9_000_000     # clamp oversized media boxes (~9 MP)
+    pdf_reader: str = "auto"            # auto = a PDF's own text where it has it, tables row by
+                                        # row (pdf_pages.py); "ocr" = every page as a picture
     sort: str = "auto"                  # auto | name | time | printed (by detected page numbers)
 
     # --- preprocessing --------------------------------------------------------

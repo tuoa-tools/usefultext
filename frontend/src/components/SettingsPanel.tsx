@@ -8,6 +8,7 @@ import {
   type AddMode,
   type AppSettings,
   type Columns,
+  type PdfReader,
 } from '../api';
 import { useNativeDialogs } from '../lib/native';
 import { compactInputClass, headerButton } from '../lib/ui';
@@ -81,6 +82,7 @@ function SettingsForm({ initial, onSaved }: { initial: AppSettings; onSaved?: ()
   const [minConf, setMinConf] = useState(String(initial.min_page_conf));
   const [blur, setBlur] = useState(String(initial.blur_threshold));
   const [columns, setColumns] = useState<Columns>(initial.columns ?? 'auto');
+  const [pdfReader, setPdfReader] = useState<PdfReader>(initial.pdf_reader ?? 'auto');
   const native = useNativeDialogs();
 
   const save = useMutation({
@@ -92,6 +94,7 @@ function SettingsForm({ initial, onSaved }: { initial: AppSettings; onSaved?: ()
         min_page_conf: Number(minConf),
         blur_threshold: Number(blur),
         columns,
+        pdf_reader: pdfReader,
       }),
     onSuccess: () => {
       qc.invalidateQueries();
@@ -162,6 +165,25 @@ function SettingsForm({ initial, onSaved }: { initial: AppSettings; onSaved?: ()
         <span className="block text-xs text-slate-500">
           Magazines and reports set text in columns; photographed book pages don’t. Applies to pages
           read from now on — “Read again” re-reads the ones already done.
+        </span>
+      </fieldset>
+      <fieldset>
+        <legend className="text-sm font-medium">PDFs</legend>
+        {(['auto', 'ocr'] as PdfReader[]).map((mode) => (
+          <label key={mode} className="mr-4 inline-flex items-center gap-1.5 text-sm">
+            <input
+              type="radio"
+              name="pdf_reader"
+              checked={pdfReader === mode}
+              onChange={() => setPdfReader(mode)}
+            />
+            {mode === 'auto'
+              ? 'Use the PDF’s own text, and read tables row by row'
+              : 'Read every page as a picture'}
+          </label>
+        ))}
+        <span className="block text-xs text-slate-500">
+          Scanned pages are read by OCR either way. Applies to pages read from now on.
         </span>
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-3">

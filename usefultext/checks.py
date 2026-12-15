@@ -128,6 +128,13 @@ def printed_number_warnings(records) -> list[JobWarning]:
                     [r.page for r in recs],
                 )
             )
+    missing = max(numbered) - min(numbered) + 1 - len(numbered)
+    if missing > max(10, 2 * len(done)):  # not one run of page numbers: say it once
+        msg = (
+            f"The printed page numbers run from {min(numbered)} to {max(numbered)} with "
+            f"{missing} missing; they may come from different documents."
+        )
+        return out + [JobWarning("printed_gap", msg, [])]
     unnumbered = [r for r in done if r.printed_page is None]
     for n in range(min(numbered), max(numbered) + 1):
         if n in numbered:

@@ -482,7 +482,12 @@ export function PageChips({ page }: { page: Page }) {
       {r?.status === 'error' && <Chip tone="red">could not be read</Chip>}
       {r?.status === 'done' && (
         <>
-          <Chip tone={r.low_conf ? 'red' : 'green'}>read quality {quality(r.mean_conf)}</Chip>
+          {r.method === 'pdf' && r.n_lines > 0 ? (
+            <Chip tone="green">the PDF’s own text</Chip>
+          ) : (
+            <Chip tone={r.low_conf ? 'red' : 'green'}>read quality {quality(r.mean_conf)}</Chip>
+          )}
+          {r.check.length > 0 && <Chip tone="amber">check</Chip>}
           {r.blurry && <Chip tone="amber">looks blurry</Chip>}
           {r.rotation ? <Chip tone="grey">rotated {r.rotation}°</Chip> : null}
           {r.columns > 1 && <Chip tone="grey">{r.columns} columns</Chip>}

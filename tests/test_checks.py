@@ -64,3 +64,12 @@ def test_retakes(make_record):
     assert "boom" in w[2].message
     assert quality_note(ok) == []
     assert len(job_warnings([ok, blurry, low, err])) == 3
+
+
+def test_numbers_far_apart_give_one_warning(make_record):
+    records = [
+        make_record(page=1, lines=[("A page about ferns", 100)], printed_page=3),
+        make_record(page=2, lines=[("Something else entirely", 100)], printed_page=900),
+    ]
+    gaps = [w for w in job_warnings(records) if w.kind == "printed_gap"]
+    assert len(gaps) == 1 and "896 missing" in gaps[0].message

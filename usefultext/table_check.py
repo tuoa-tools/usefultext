@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .inputs import natural_key
+from .pdf_pages import MIN_CHARS, picture_cover
 from .redactions import REDACTED
 from .tables import (
     CROSSING,
@@ -30,8 +31,6 @@ from .tables import (
     open_page,
     text_turns,
 )
-
-MIN_CHARS = 10  # fewer than this is a page number on a scan, not a page of text
 
 
 @dataclass
@@ -73,16 +72,6 @@ def _letters(texts) -> Counter:
     return Counter(ch for t in texts for ch in t if not ch.isspace())
 
 
-def _picture_cover(page) -> tuple[int, float]:
-    """(pictures of at least 2% of the page, the largest one's share of it)."""
-    area = abs(page.rect.width * page.rect.height) or 1.0
-    shares = []
-    for info in page.get_image_info():
-        x0, y0, x1, y1 = info["bbox"]
-        shares.append(abs((x1 - x0) * (y1 - y0)) / area)
-    return sum(s >= 0.02 for s in shares), max(shares, default=0.0)
-
-
 def _lines_across(page) -> int:
     """Drawn lines, or thin or shaded bars, at least a third of the page wide."""
     wide = (d["rect"] for d in page.get_drawings())
@@ -94,7 +83,7 @@ def count_page(page, file: int, previous: Table | None) -> tuple[PageCount, Tabl
     out = PageCount(file, page.number + 1, rotate=page.rotation)
     out.form_fields = sum(1 for _ in page.widgets())
     out.annotations = sum(1 for _ in page.annots())
-    out.pictures, largest = _picture_cover(page)
+    out.pictures, largest = picture_cover(page)
     turns = text_turns(page)
     total = sum(turns.values())
     if total < MIN_CHARS:
