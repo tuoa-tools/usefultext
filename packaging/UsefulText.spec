@@ -19,6 +19,9 @@ ICON = {
     "win32": ROOT / "packaging" / "icon.ico",
 }.get(sys.platform)
 
+if not (ROOT / "app" / "static" / "licences.txt").exists():
+    raise SystemExit("app/static/licences.txt is missing: run scripts/prepare_bundle.py")
+
 datas = [
     (str(ROOT / "app" / "static"), "app/static"),  # `npm run build` output
     (str(ROOT / "packaging" / "models"), "models"),  # scripts/prepare_bundle.py output
@@ -101,6 +104,7 @@ if sys.platform == "darwin":
             "CFBundleVersion": __version__,
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
-            "NSHumanReadableCopyright": "MIT licence · tuoa-tools/usefultext",
+            "NSHumanReadableCopyright": "© 2026 Adam Simmons. This app is offered under the AGPL-3.0; "
+            "UsefulText's own code is MIT. Details: Help, Licences.",
         },
     )

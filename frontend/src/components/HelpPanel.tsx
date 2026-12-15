@@ -53,6 +53,22 @@ export default function HelpPanel() {
           files. Removing a document sends its folder to the trash, so it can be recovered.
         </p>
       </section>
+      <section>
+        <h3 className="font-semibold text-slate-900">Licences</h3>
+        <p>
+          UsefulText’s own code is under the MIT licence. The downloaded app also contains PyMuPDF
+          and other libraries, so as a whole it is offered under the AGPL, version 3. The documents
+          you make with it are yours.{' '}
+          <a
+            href="/licences.txt"
+            target="_blank"
+            rel="noreferrer"
+            className="text-blue-700 underline"
+          >
+            Licences and source code
+          </a>
+        </p>
+      </section>
     </div>
   );
 }

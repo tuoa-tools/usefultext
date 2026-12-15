@@ -36,8 +36,8 @@ usefultext = "usefultext.cli:main"
 usefultext-app = "app.launcher:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
-build = ["pyinstaller>=6.11"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6", "packaging>=24"]
+build = ["pyinstaller>=6.11", "packaging>=24"]
 
 [project.urls]
 Homepage = "https://github.com/tuoa-tools/usefultext"

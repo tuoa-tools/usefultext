@@ -69,7 +69,10 @@ def main() -> int:
         ],
         check=True,
     )
-    assert (site / "app" / "static" / "index.html").exists(), "built UI missing - run npm run build"
+    static = site / "app" / "static"
+    assert (static / "index.html").exists(), "built UI missing - run npm run build"
+    assert (static / "licences.txt").exists(), "licences missing - run prepare_bundle.py"
+    shutil.copy2(static / "licences.txt", OUT / "LICENCES.txt")
     # pip --target drops console-script wrappers (usefultext.exe…) into <target>/bin; they
     # cannot work in this layout.
     shutil.rmtree(site / "bin", ignore_errors=True)

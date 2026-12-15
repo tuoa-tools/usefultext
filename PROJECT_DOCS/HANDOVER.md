@@ -213,5 +213,11 @@ what can be seen. `outputs.alt_text_csv` is the InDesign export. This takes
 - Scanned tables without gridlines can run close columns together.
 - Tables in photos (not PDFs) are still read line by line.
 - Markdown and Word get one line per row, not real tables.
-- PyMuPDF is AGPL and this project is MIT: check what that means for the
-  packaged downloads.
+- PyMuPDF 2 has no ready-made Intel Mac build, so it is kept below 2.
+
+**Licences (0.4.1).** The code is MIT; the packages contain PyMuPDF (AGPL-3.0)
+and x265 (GPL-2.0 or later, through pillow-heif), so each package as a whole is
+offered under the AGPL-3.0. `scripts/make_notices.py` writes the licences of
+everything shipped to `app/static/licences.txt` during the build, which stops if
+one is missing; the smoke test checks the file is in the package. Dropping
+PyMuPDF alone would not make the packages MIT, because of x265.

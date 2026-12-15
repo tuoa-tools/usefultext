@@ -21,9 +21,19 @@ On first start the app asks where your library folder should live; every documen
 read becomes a folder there with its photos, its text and your corrections. Settings and
 the log (`app.log`) are in your user's app-data folder.
 
+**Licence**
+
+UsefulText's own code is under the MIT licence. These downloads also contain PyMuPDF (AGPL-3.0)
+and x265 (GPL-2.0 or later), so each download as a whole is offered under the
+[AGPL-3.0](https://github.com/tuoa-tools/usefultext/blob/main/packaging/licences/AGPL-3.0.txt).
+You may use, change and share them for any purpose; if you pass one on, keep the same licence and
+offer the source code. The documents you make are not affected. The licences of everything inside,
+with links to the source code, are in the app under Help.
+
 **What's in this release**
 
-v0.4.0:
+v0.4.1: the licences of everything inside the app are now included, and the downloads are
+labelled correctly. Nothing else has changed since v0.4.0:
 
 - **PDFs are read from their own text** where they have it, instead of by OCR.
 - **Tables in PDFs are read row by row**, so columns no longer run together. Scanned tables with
