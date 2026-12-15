@@ -77,7 +77,9 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: tar -C dist -czf UsefulText-${{ matrix.name }}.tar.gz UsefulText
+        run: |
+          cp app/static/licences.txt dist/UsefulText/LICENCES.txt
+          tar -C dist -czf UsefulText-${{ matrix.name }}.tar.gz UsefulText
 
       - uses: actions/upload-artifact@v7
         with:

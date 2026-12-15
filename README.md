@@ -8,7 +8,7 @@ and export. OCR is RapidOCR on ONNX Runtime (CPU); the models ship inside the
 "Useful" family of tools from [tuoa-tools](https://github.com/tuoa-tools),
 alongside [UsefulMedia](https://github.com/tuoa-tools/usefulmedia).
 
-**Status:** version 0.4.0. Milestones 1 (the command line) and 2 (the app)
+**Status:** version 0.4.1. Milestones 1 (the command line) and 2 (the app)
 are complete; Milestone 3 packages the app for a machine without Python.
 `PROJECT_DOCS/BRIEF.md` is the specification, `PROJECT_DOCS/PLAN_M2.md` the
 record of how the app was built, `PROJECT_DOCS/PLAN_M3.md` the packaging.
@@ -32,6 +32,21 @@ Download from the [releases page](https://github.com/tuoa-tools/usefultext/relea
   your browser.
 
 The engine and its models are inside; nothing is downloaded or uploaded.
+
+## Licence
+
+- **The source code in this repository** is under the [MIT licence](LICENSE).
+- **The packaged downloads** also contain [PyMuPDF](https://github.com/pymupdf/PyMuPDF)
+  (AGPL-3.0) and [x265](https://github.com/Multicorewareinc/x265) (GPL-2.0 or later,
+  inside the HEIC photo support), so each download as a whole is offered under the
+  [AGPL-3.0](packaging/licences/AGPL-3.0.txt).
+
+You may use, change and share the downloads for any purpose. If you pass one on,
+changed or not, it must be under the same licence and with its source code
+available. The documents you make with UsefulText are not affected.
+
+Every download includes the licences of everything inside it, with links to the
+source code: in the app, Help, then "Licences and source code".
 
 ## Run from source
 

@@ -5,6 +5,7 @@ packaging/models/   the three default RapidOCR models, copied out of the install
                     rapidocr wheel (which carries 260 MB of models; we ship 32 MB).
                     The frozen launcher points USEFULTEXT_MODEL_DIR at them.
 app/static/         checked, not built: run `npm run build` in frontend/ first.
+                    licences.txt is added to it (scripts/make_notices.py).
 
   python scripts/prepare_bundle.py
 """
@@ -46,7 +47,10 @@ def main() -> int:
         print("app/static/index.html is missing: run `npm run build` in frontend/", file=sys.stderr)
         return 1
     print("ui: app/static present")
-    return 0
+
+    import make_notices  # beside this script
+
+    return make_notices.main()
 
 
 if __name__ == "__main__":

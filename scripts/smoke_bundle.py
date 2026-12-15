@@ -199,6 +199,16 @@ def main() -> int:
                         print(f"FAIL: alt text lacks {wanted!r}", file=sys.stderr)
                         ok = False
                 print(f"export: alt text {len(alt)} chars")
+            try:
+                licences = call(port, token, "GET", "/licences.txt").decode("utf-8")
+            except Exception as exc:  # noqa: BLE001 - an HTTP error is the failure
+                licences = str(exc)
+            wanted = ("GNU AFFERO GENERAL PUBLIC LICENSE", "PyMuPDF", "x265", "SOURCE CODE")
+            if health["version"] in licences and all(w in licences for w in wanted):
+                print(f"licences: {len(licences) / 1e3:.0f} KB")
+            else:
+                print("FAIL: the licences are missing from the package", file=sys.stderr)
+                ok = False
             docx = call(port, token, "GET", f"/api/documents/{doc['id']}/export/docx")
             print(f"export: document.docx {len(docx)} bytes")
         finally:
