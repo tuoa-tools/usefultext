@@ -33,7 +33,7 @@ with links to the source code, are in the app under Help.
 **What's in this release**
 
 v0.4.1: the licences of everything inside the app are now included, and the downloads are
-labelled correctly. Nothing else has changed since v0.4.0:
+labelled correctly. It also brings everything from v0.4.0, which was never published as a download:
 
 - **PDFs are read from their own text** where they have it, instead of by OCR.
 - **Tables in PDFs are read row by row**, so columns no longer run together. Scanned tables with
