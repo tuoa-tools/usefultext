@@ -221,3 +221,32 @@ offered under the AGPL-3.0. `scripts/make_notices.py` writes the licences of
 everything shipped to `app/static/licences.txt` during the build, which stops if
 one is missing; the smoke test checks the file is in the package. Dropping
 PyMuPDF alone would not make the packages MIT, because of x265.
+
+## 9. Version 0.4.2: long documents (2026-12-27)
+
+A 469-page PDF made the app freeze while it was corrected. Measured on a dummy
+document of the same length (tables and text):
+
+| | 0.4.1 | 0.4.2 |
+|---|---|---|
+| saving a correction | ~3 s | 0.23 s |
+| longest the app went without answering | 18 s | 0.06 s |
+| reading all 469 pages | 42 min | 7 min |
+| seconds per page, last 69 pages | 11.8 | 1.2 |
+| document view, median | 5.3 s | 0.5 s |
+
+**What was wrong.** `/api/library` worked out summaries on the event loop,
+taking the document's lock, so a long save stopped every request. A correction
+rewrote all of a document's files and spellchecked every page. Reading rewrote
+every file after every page, so each page took longer than the last. The
+repeat-page warning compared every pair of pages on every document view.
+
+**What changed.** Summaries are worked out in a thread. A correction writes its
+own page's file; the worker rewrites the combined files 3 s after the last one,
+and exports and "Open folder" flush first. state.json is parsed once per change
+(`Library.state`) and the warnings cached against it. Spellcheck results are
+kept per page and only changed pages are checked again; the name rule, which
+looks across pages, runs over the kept results. Reading saves state.json after
+every page and the other files every 15 s. While a document is read, its
+counts are updated every 5 s and its warnings every 30 s.
+

@@ -379,7 +379,8 @@ def _document_view(request: Request, lib: Library, job: Job) -> dict:
         **_summary_view(lib, job, _worker(request), settings),
         "settings": job.settings,
         "pages": pages,
-        "warnings": lib.warnings(job, settings),
+        # While a document is read its warnings change after every page: every 30 s will do.
+        "warnings": lib.warnings(job, settings, 30.0 if _worker(request).active(job.id) else 0.0),
         "stray_files": lib.stray_files(job),
     }
 
@@ -491,18 +492,23 @@ async def quit_app(request: Request) -> dict:
 async def library(request: Request) -> dict:
     lib = _lib(request)
     worker = _worker(request)
-    jobs = await asyncio.to_thread(lib.documents)
-    return {
-        "library_dir": str(lib.root),
-        "documents": [_summary_view(lib, job, worker, _settings(request, job)) for job in jobs],
-    }
+
+    def views() -> list[dict]:
+        # In a thread: a summary may wait for the document's lock, and waiting on the
+        # event loop would stop the whole app answering until a long save finished.
+        jobs = lib.documents()
+        return [_summary_view(lib, job, worker, _settings(request, job)) for job in jobs]
+
+    return {"library_dir": str(lib.root), "documents": await asyncio.to_thread(views)}
 
 
 @app.post("/api/library", status_code=201)
 async def create_document(req: DocumentCreate, request: Request) -> dict:
     lib = _lib(request)
     job = await asyncio.to_thread(lib.create, req.title)
-    return _summary_view(lib, job, _worker(request), _settings(request, job))
+    return await asyncio.to_thread(
+        _summary_view, lib, job, _worker(request), _settings(request, job)
+    )
 
 
 @app.delete("/api/library/{doc_id}")
@@ -518,6 +524,7 @@ async def remove_document(doc_id: str, request: Request) -> dict:
 @app.post("/api/library/{doc_id}/reveal")
 async def reveal_document(doc_id: str, request: Request) -> dict:
     _, job = _job(request, doc_id)
+    await asyncio.to_thread(_worker(request).flush, job.id)  # the files a person will see
     await asyncio.to_thread(desktop.reveal, job.folder)
     return {"ok": True, "path": str(job.folder)}
 
@@ -746,11 +753,19 @@ async def get_page(doc_id: str, page_id: str, request: Request) -> dict:
 
 
 def _edit_line(
-    lib: Library, job: Job, entry: PageEntry, index: int, text: str | None, settings: Settings, lock
+    lib: Library,
+    job: Job,
+    entry: PageEntry,
+    index: int,
+    text: str | None,
+    settings: Settings,
+    worker: Worker,
 ) -> dict:
-    """Save (text) or revert (None) one line's correction, then refresh the
-    outputs. Under the document's lock, so a running read takes turns."""
-    with lock:
+    """Save (text) or revert (None) one line's correction. Under the document's
+    lock, so a running read takes turns. Only this page's own file is rewritten
+    here; the files for the whole document follow a moment later (worker), so
+    saving a line takes the same time on a 400-page document as on a 4-page one."""
+    with worker.lock(job.id):
         record = lib.records(job).get(entry.id)
         if record is None or record.status != "done":
             raise HTTPException(409, "This page hasn't been read yet")
@@ -762,7 +777,8 @@ def _edit_line(
         else:
             corrections.set(entry.id, index, text, record.lines[index].get("text", ""))
         corrections.save(job.folder)
-        lib.refresh(job, settings, lock)
+        lib.refresh_page(job, record, settings, corrections)
+        worker.outputs_stale(job.id)
         suspects = document_suspects(lib, job, lib.records(job), corrections).get(entry.id, {})
         return _line_views(record, corrections, suspects)[index]
 
@@ -773,9 +789,8 @@ async def correct_line(
 ) -> dict:
     lib, job = _job(request, doc_id)
     entry = _entry(job, page_id)
-    lock = _worker(request).lock(job.id)
     return await asyncio.to_thread(
-        _edit_line, lib, job, entry, index, req.text, _settings(request, job), lock
+        _edit_line, lib, job, entry, index, req.text, _settings(request, job), _worker(request)
     )
 
 
@@ -784,9 +799,8 @@ async def revert_line(doc_id: str, page_id: str, index: int, request: Request) -
     """Back to what the OCR read."""
     lib, job = _job(request, doc_id)
     entry = _entry(job, page_id)
-    lock = _worker(request).lock(job.id)
     return await asyncio.to_thread(
-        _edit_line, lib, job, entry, index, None, _settings(request, job), lock
+        _edit_line, lib, job, entry, index, None, _settings(request, job), _worker(request)
     )
 
 
@@ -866,6 +880,7 @@ async def export(doc_id: str, kind: str, request: Request, plain: bool = False) 
     lib, job = _job(request, doc_id)
     stem = safe_name(job.title, "document")
     lock = _worker(request).lock(job.id)
+    await asyncio.to_thread(_worker(request).flush, job.id)  # corrections saved a moment ago
     if kind == "docx":
         data = await asyncio.to_thread(_locked, lock, _docx, lib, job, _settings(request, job))
         headers = {"Content-Disposition": f'attachment; filename="{stem}.docx"'}

@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import threading
+import time
 import uuid
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
@@ -30,7 +32,7 @@ from usefultext.checks import job_warnings
 from usefultext.corrections import Corrections
 from usefultext.furniture import printed_order
 from usefultext.inputs import PageSource, discover_files, file_time, natural_key, pdf_page_count
-from usefultext.outputs import JobState
+from usefultext.outputs import JobState, write_page_file
 from usefultext.pipeline import PREVIEW_DIR, refresh_outputs, render_pdf_page, sharpness_precheck
 from usefultext.preprocess import SUPPORTED_EXTS, SUPPORTED_PDF_EXTS
 
@@ -43,6 +45,12 @@ THUMB_SUFFIX = ".thumb.jpg"
 SORT_BY = ("name", "time", "printed")
 
 _ILLEGAL_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+
+
+# Parsed state.json and the warnings worked out from it, per document folder.
+_state_cache: dict = {}
+_warnings_cache: dict = {}
+_cache_guard = threading.Lock()
 
 
 class LibraryError(Exception):
@@ -393,7 +401,23 @@ class Library:
     # --- state ---
 
     def state(self, job: Job) -> JobState:
-        return JobState.load(job.folder)
+        """The document's state.json, parsed once for each version of the file:
+        on a long document it is many megabytes, and every view of the document
+        reads it. Treat what comes back as read-only."""
+        path = job.folder / "state.json"
+        try:
+            st = path.stat()
+            key = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return JobState()
+        with _cache_guard:
+            hit = _state_cache.get(path)
+            if hit and hit[0] == key:
+                return hit[1]
+        state = JobState.load(job.folder)
+        with _cache_guard:
+            _state_cache[path] = (key, state)
+        return state
 
     def records(self, job: Job, state: JobState | None = None) -> dict:
         """page id → PageRecord (or None if not read yet), for every entry."""
@@ -401,7 +425,7 @@ class Library:
         return {e.id: state.pages.get(job.key_of(e)) for e in job.pages}
 
     def _forget_record(self, job: Job, key: str) -> None:
-        state = self.state(job)
+        state = JobState.load(job.folder)  # changed and saved: not the shared copy
         if key in state.pages:
             del state.pages[key]
             state.save(job.folder)
@@ -413,6 +437,14 @@ class Library:
             if (job.folder / "state.json").exists():
                 refresh_outputs(job.folder, job.sources(), settings, lock=lock)
             self.refresh_summary(job, settings)
+
+    def refresh_page(self, job: Job, record, settings: Settings, corrections: Corrections) -> None:
+        """After a correction: this page's own text file and the counts. The
+        combined files are the worker's to rewrite (Worker.outputs_stale)."""
+        total = len(job.included())
+        if record.page:
+            write_page_file(job.folder, record, total, settings, corrections)
+        self.refresh_summary(job, settings)
 
     def refresh_summary(self, job: Job, settings: Settings) -> dict:
         state = self.state(job)
@@ -446,10 +478,34 @@ class Library:
             return "paused"
         return "new"
 
-    def warnings(self, job: Job, settings: Settings) -> list[dict]:
+    def warnings(self, job: Job, settings: Settings, max_age: float = 0.0) -> list[dict]:
+        """Cached: comparing every page with every other takes a while on a long
+        document, and the document view asks every couple of seconds. With
+        `max_age` (while it is read and changes after every page), warnings
+        worked out up to that many seconds ago are good enough."""
+        path = job.folder / "state.json"
+        try:
+            st = path.stat()
+        except OSError:
+            return []
+        key = (
+            st.st_mtime_ns,
+            st.st_size,
+            tuple(e.id for e in job.included()),
+            settings.duplicate_similarity,
+        )
+        with _cache_guard:
+            hit = _warnings_cache.get(path)
+        if hit and (
+            hit[0] == key or (hit[0][2:] == key[2:] and time.monotonic() - hit[2] < max_age)
+        ):
+            return hit[1]
         records = self.records(job)
         recs = [records[e.id] for e in job.included() if records.get(e.id) is not None]
-        return [w.to_dict() for w in job_warnings(recs, settings)]
+        found = [w.to_dict() for w in job_warnings(recs, settings)]
+        with _cache_guard:
+            _warnings_cache[path] = (key, found, time.monotonic())
+        return found
 
     # --- previews ---
 

@@ -73,3 +73,24 @@ def test_numbers_far_apart_give_one_warning(make_record):
     ]
     gaps = [w for w in job_warnings(records) if w.kind == "printed_gap"]
     assert len(gaps) == 1 and "896 missing" in gaps[0].message
+
+
+def test_duplicates_found_among_many_similar_pages(make_record):
+    """Pages of tables share most words; only the true repeat is reported."""
+    rows = [f"Row {r}: item {r * 7}; region; {r * 131 % 997}; blank." for r in range(30)]
+    recs = []
+    for p in range(1, 41):
+        lines = [(f"{line} page {p} {p * 17}", 100 + i * 40) for i, line in enumerate(rows)]
+        recs.append(make_record(page=p, label=f"p{p}.pdf", lines=lines))
+    recs.append(
+        make_record(
+            page=41,
+            label="again.pdf",
+            lines=[
+                (t, y)
+                for t, y in [(ln["text"], 100 + i * 40) for i, ln in enumerate(recs[4].lines)]
+            ],
+        )
+    )
+    found = [w.pages for w in find_duplicates(recs)]
+    assert [5, 41] in found

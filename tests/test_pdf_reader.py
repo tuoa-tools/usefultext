@@ -116,3 +116,22 @@ def test_pages_read_before_this_version_say_so(job):
     state.save(out)
     refresh_outputs(out, sources, Settings())
     assert "read it again" in alt_rows(out)[0]["check"]
+
+
+def test_reading_saves_each_page_and_writes_the_rest_at_the_end(tmp_path, monkeypatch):
+    """state.json after every page (resume), the combined files not after every page."""
+    from usefultext import pipeline
+
+    monkeypatch.setattr(pipeline, "OUTPUTS_EVERY", 1e9)
+    path = tmp_path / "Three.pdf"
+    make_pdf(path, pages=3)
+    sources = [PageSource(path, i, 3) for i in range(3)]
+    out = tmp_path / "out"
+    seen = []
+
+    def on_page(rec, i, n, resumed):
+        seen.append((len(JobState.load(out).pages), (out / "document.md").exists()))
+
+    run_job(sources, out, Settings(), on_page=on_page)
+    assert seen == [(1, False), (2, False), (3, False)]
+    assert (out / "document.md").read_text(encoding="utf-8").count("## Page ") == 3

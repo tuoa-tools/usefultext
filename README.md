@@ -8,7 +8,7 @@ and export. OCR is RapidOCR on ONNX Runtime (CPU); the models ship inside the
 "Useful" family of tools from [tuoa-tools](https://github.com/tuoa-tools),
 alongside [UsefulMedia](https://github.com/tuoa-tools/usefulmedia).
 
-**Status:** version 0.4.1. Milestones 1 (the command line) and 2 (the app)
+**Status:** version 0.4.2. Milestones 1 (the command line) and 2 (the app)
 are complete; Milestone 3 packages the app for a machine without Python.
 `PROJECT_DOCS/BRIEF.md` is the specification, `PROJECT_DOCS/PLAN_M2.md` the
 record of how the app was built, `PROJECT_DOCS/PLAN_M3.md` the packaging.
@@ -131,8 +131,11 @@ layout:
 | `corrections.json` | a person's edits; never written by the pipeline |
 | `dictionary.txt` | in the library folder: the ignored words, one per line |
 
-Every file is rewritten after each page, so an interrupted run leaves a
-complete, consistent output for the pages finished so far.
+While a document is read, `state.json` is saved after every page, so an
+interrupted run loses nothing and picks up where it stopped; the other files
+are rewritten every few seconds and at the end. A correction rewrites its own
+page's file at once and the combined files a few seconds later, and an export
+always includes it.
 
 ## PDFs, tables and alt text
 

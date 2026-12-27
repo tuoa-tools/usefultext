@@ -32,6 +32,15 @@ with links to the source code, are in the app under Help.
 
 **What's in this release**
 
+v0.4.2: long documents. On a 469-page test document:
+
+- **Saving a correction** takes a quarter of a second, not three, and the app keeps answering
+  while it saves. Before, it could stop responding for many seconds at a time.
+- **Reading** takes 7 minutes, not 42: pages no longer get slower as the document grows.
+- **The document screen** answers in half a second, not five.
+
+Nothing changes in how pages are read, and documents you have already read open as they are.
+
 v0.4.1: the licences of everything inside the app are now included, and the downloads are
 labelled correctly. It also brings everything from v0.4.0, which was never published as a download:
 
