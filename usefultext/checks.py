@@ -86,15 +86,25 @@ def similarity(a: str, b: str) -> float:
 
 
 def find_duplicates(records, threshold: float = 0.9, min_chars: int = 40) -> list[JobWarning]:
+    """Pairs of pages that read alike. Every pair is compared, so each page's
+    words are gathered once, and two quick upper bounds rule out most pairs
+    before the slow ratio (pages of similar tables share most of their words)."""
     done = [r for r in records if r.status == "done"]
     texts = {r.page: normalise(r.body_text()) for r in done}
     texts = {p: t for p, t in texts.items() if len(t) >= min_chars}
+    words = {p: set(t.split()) for p, t in texts.items()}
     by_page = {r.page: r for r in done}
     out = []
     pages = sorted(texts)
     for i, a in enumerate(pages):
         for b in pages[i + 1 :]:
-            if similarity(texts[a], texts[b]) >= threshold:
+            ta, tb, la, lb = words[a], words[b], len(texts[a]), len(texts[b])
+            if 2 * min(la, lb) / (la + lb) < threshold:  # the ratio can't be higher than this
+                continue
+            if len(ta & tb) / len(ta | tb) < 0.5:
+                continue
+            match = SequenceMatcher(None, texts[a], texts[b])
+            if match.quick_ratio() >= threshold and match.ratio() >= threshold:
                 out.append(
                     JobWarning(
                         "duplicate",

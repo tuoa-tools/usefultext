@@ -493,3 +493,78 @@ def test_pdf_reader_setting(client, library):
     assert client.get("/api/settings").json()["pdf_reader"] == "auto"
     assert client.put("/api/settings", json={"pdf_reader": "ocr"}).json()["pdf_reader"] == "ocr"
     assert client.put("/api/settings", json={"pdf_reader": "x"}).status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# Long documents: the app keeps answering, and a correction stays quick
+# --------------------------------------------------------------------------- #
+def test_the_app_answers_while_a_document_is_busy(client, library):
+    """A long save holds the document's lock. The library view used to wait for
+    it on the event loop, and then nothing at all answered until it finished."""
+    doc_id = make_doc(client, files=("a.jpg",))
+    read_all(client, doc_id, 1)
+    view = doc_view(client, doc_id)
+    lock = main_module.app.state.worker.lock(doc_id)
+    job = main_module.app.state.library.get(doc_id)
+    job.summary = {}  # so the library view has to work the counts out under the lock
+    job.save()
+    held, release = threading.Event(), threading.Event()
+
+    def busy():
+        with lock:
+            held.set()
+            release.wait(10)
+
+    threading.Thread(target=busy, daemon=True).start()
+    held.wait(5)
+    waiting = threading.Thread(target=lambda: client.get("/api/library"), daemon=True)
+    waiting.start()
+    time.sleep(0.5)  # the library request is in, waiting for the lock
+    t0 = time.monotonic()
+    assert client.get("/api/health").status_code == 200
+    assert time.monotonic() - t0 < 2
+    release.set()
+    waiting.join(10)
+    assert not waiting.is_alive() and view["read"] == 1
+
+
+def test_a_correction_writes_its_page_now_and_the_rest_soon(client, library):
+    doc_id = make_doc(client, files=("a.jpg", "b.jpg"))
+    read_all(client, doc_id, 2)
+    folder = Path(doc_view(client, doc_id)["folder"])
+    pid = doc_view(client, doc_id)["pages"][0]["id"]
+    md_before = (folder / "document.md").read_text(encoding="utf-8")
+    r = client.put(f"/api/documents/{doc_id}/pages/{pid}/lines/1", json={"text": "Fixed now."})
+    assert r.status_code == 200
+    page_file = next((folder / "pages").glob("page_001_*.txt"))
+    assert "Fixed now." in page_file.read_text(encoding="utf-8")
+    assert (folder / "document.md").read_text(encoding="utf-8") == md_before  # not yet
+    assert "Fixed now." in client.get(f"/api/documents/{doc_id}/export/md").text  # export flushes
+    assert "Fixed now." in (folder / "document.md").read_text(encoding="utf-8")
+    assert doc_view(client, doc_id)["corrected_lines"] == 1
+
+
+def test_the_combined_files_follow_by_themselves(client, library, monkeypatch):
+    monkeypatch.setattr(worker_module, "OUTPUTS_DELAY", 0.1)
+    doc_id = make_doc(client, files=("a.jpg",))
+    read_all(client, doc_id, 1)
+    folder = Path(doc_view(client, doc_id)["folder"])
+    pid = doc_view(client, doc_id)["pages"][0]["id"]
+    client.put(f"/api/documents/{doc_id}/pages/{pid}/lines/1", json={"text": "Later too."})
+    assert wait_for(lambda: "Later too." in (folder / "alt-text.csv").read_text(encoding="utf-8"))
+
+
+def test_a_correction_rechecks_only_its_own_page(client, library, monkeypatch):
+    from usefultext.spellcheck import Spellchecker
+
+    doc_id = make_doc(client, files=("a.jpg", "b.jpg", "c.jpg"))
+    read_all(client, doc_id, 3)
+    pid = doc_view(client, doc_id)["pages"][1]["id"]
+    checked = []
+    real = Spellchecker.check_page
+    monkeypatch.setattr(
+        Spellchecker, "check_page", lambda self, lines: checked.append(lines) or real(self, lines)
+    )
+    r = client.put(f"/api/documents/{doc_id}/pages/{pid}/lines/1", json={"text": "Cight lines."})
+    assert [x["word"] for x in r.json()["suspects"]] == ["Cight"]
+    assert len(checked) == 1 and "Cight lines." in checked[0]

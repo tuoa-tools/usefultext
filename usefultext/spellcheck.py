@@ -193,7 +193,17 @@ class Spellchecker:
         """Suspects for every line of every page, with the document-wide
         name rule: a capitalised unknown on `name_pages` or more pages is a
         name, not a suspect."""
-        raw = [[self.check(line) for line in lines] for lines in pages]
+        return self.drop_names([self.check_page(lines) for lines in pages], name_pages)
+
+    def check_page(self, lines: list[str]) -> list[list[Suspect]]:
+        """Suspects for every line of one page, before the name rule."""
+        return [self.check(line) for line in lines]
+
+    @staticmethod
+    def drop_names(
+        raw: list[list[list[Suspect]]], name_pages: int = NAME_PAGES
+    ) -> list[list[list[Suspect]]]:
+        """The name rule over pages checked by check_page."""
         seen_on: dict[str, set[int]] = {}
         for pi, page in enumerate(raw):
             for line in page:

@@ -1,6 +1,7 @@
 """Output writers. Everything is regenerated from state.json (and a person's
-corrections.json) after each page, so a crash mid-batch leaves a complete,
-consistent output set for the pages already read.
+corrections.json): while a document is read, every few seconds and at the
+end; after a correction, that page's file at once and the rest a moment later.
+state.json itself is saved after every page, so a crash loses no reading.
 
   state.json                  job state — source of truth for resume (pipeline-owned)
   corrections.json            a person's edits, applied at export (corrections.py)
@@ -160,6 +161,17 @@ def write_outputs(
     _atomic_write(out_dir / "document.jsonl", document_jsonl(records, corrections))
     _atomic_write(out_dir / "report.csv", report_csv(records, corrections))
     _atomic_write(out_dir / ALT_TEXT_FILE, alt_text_csv(records, sources, corrections))
+
+
+def write_page_file(
+    out_dir: Path, rec, total: int, settings: Settings, corrections: Corrections | None = None
+) -> None:
+    """One page's text file, for when only that page has changed."""
+    pages_dir = out_dir / PAGES_DIR
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write(
+        pages_dir / page_file_name(rec, total), page_text(rec, settings, corrections, total)
+    )
 
 
 def _body(rec, settings: Settings | None, corrections: Corrections) -> str:

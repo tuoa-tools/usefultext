@@ -8,6 +8,11 @@ run_job's own resume skips what is done. There is no cancel.
 
 The thread loads the OCR models first thing, so they are warm before the
 first job; /api/health reports the engine state meanwhile.
+
+A second thread rewrites a document's combined files (document.md, the
+JSONL, the alt text CSV ...) a few seconds after the last correction, so a
+correction itself only touches its own page. Anything that hands those files
+to a person (an export, "Open folder") calls flush() first.
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ from app.library import Job, Library
 from usefultext import Settings, ocr, run_job
 
 log = logging.getLogger(__name__)
+SUMMARY_EVERY = 5.0  # seconds between updates of the library's counts while reading
+OUTPUTS_DELAY = 3.0  # seconds after the last correction before the combined files are rewritten
 
 
 @dataclass
@@ -61,11 +68,17 @@ class Worker:
         self._locks_guard = threading.Lock()
         self._shutdown = threading.Event()
         self.thread = threading.Thread(target=self._run, name="usefultext-worker", daemon=True)
+        self._stale: dict[str, float] = {}  # document id → when its combined files went stale
+        self._stale_guard = threading.Lock()
+        self._writer = threading.Thread(
+            target=self._write_stale, name="usefultext-outputs", daemon=True
+        )
 
     # --- lifecycle ---
 
     def start(self) -> None:
         self.thread.start()
+        self._writer.start()
 
     def stop(self, timeout: float = 30.0) -> None:
         self._shutdown.set()
@@ -73,6 +86,41 @@ class Worker:
             ev.set()
         if self.thread.is_alive():
             self.thread.join(timeout)
+        for doc_id in list(self._stale):  # nothing a person corrected is left unwritten
+            self.flush(doc_id)
+
+    # --- the combined files, a moment after a correction ---
+
+    def outputs_stale(self, doc_id: str) -> None:
+        with self._stale_guard:
+            self._stale[doc_id] = time.monotonic()
+
+    def flush(self, doc_id: str) -> None:
+        """Rewrite the document's combined files now, if a correction left them stale."""
+        with self._stale_guard:
+            if self._stale.pop(doc_id, None) is None:
+                return
+        library = self.get_library()
+        job = library.get(doc_id) if library else None
+        if job is None:
+            return
+        try:
+            library.refresh(job, self.get_settings(job), self.lock(doc_id))
+        except Exception:  # noqa: BLE001 - try again after the next correction
+            log.exception("could not rewrite the files of %s", doc_id)
+            self.outputs_stale(doc_id)
+
+    def _write_stale(self) -> None:
+        while not self._shutdown.wait(0.5):
+            now = time.monotonic()
+            with self._stale_guard:
+                due = [d for d, t in self._stale.items() if now - t >= OUTPUTS_DELAY]
+            for doc_id in due:
+                if doc_id in self.progress:  # being read: the read rewrites them anyway
+                    with self._stale_guard:
+                        self._stale.pop(doc_id, None)
+                    continue
+                self.flush(doc_id)
 
     def lock(self, doc_id: str) -> threading.RLock:
         """The per-document lock every writer of that folder takes: the
@@ -158,6 +206,8 @@ class Worker:
             e.source(job.folder).key: e.sharpness for e in job.included() if e.sharpness is not None
         }
 
+        counted = [0.0]  # when the library's counts were last brought up to date
+
         def on_page(rec, i, n, resumed):
             prog.done = i
             prog.current = sources[i].label if i < n else None
@@ -178,8 +228,12 @@ class Worker:
                 "rotation": rec.rotation,
                 "error": rec.error,
             }
-            with lock:
-                library.refresh_summary(job, settings)
+            # The counts mean reading all of state.json; every few seconds is plenty
+            # (and _finish brings them up to date at the end).
+            if time.monotonic() - counted[0] >= SUMMARY_EVERY:
+                with lock:
+                    library.refresh_summary(job, settings)
+                counted[0] = time.monotonic()
 
         try:
             summary = run_job(

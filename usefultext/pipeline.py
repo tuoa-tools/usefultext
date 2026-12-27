@@ -421,6 +421,11 @@ def _process_pdf_page(
 # --------------------------------------------------------------------------- #
 # The job
 # --------------------------------------------------------------------------- #
+OUTPUTS_EVERY = 15.0  # seconds between rewrites of the combined files while reading
+
+
+# --------------------------------------------------------------------------- #
+# --------------------------------------------------------------------------- #
 @dataclass
 class JobSummary:
     out_dir: str
@@ -458,8 +463,9 @@ def refresh_outputs(
     headers/footers over the pages now included, save state.json and
     rewrite every output file (with the person's corrections applied).
 
-    run_job calls this after every page; the app calls it after a reorder,
-    an exclusion or a correction. Records for pages no longer in `sources`
+    run_job calls this every few seconds while reading and at the end; the app
+    calls it after a reorder or an exclusion, and a few seconds after a
+    correction (app/worker.py). Records for pages no longer in `sources`
     stay in state.json, so a page excluded and included again is not read
     twice. `lock` serialises this with any other writer of the folder.
     """
@@ -521,6 +527,12 @@ def run_job(
     def finalize():
         refresh_outputs(out, sources, settings, state=state, lock=finalize_lock)
 
+    def save_state():
+        with finalize_lock if finalize_lock is not None else nullcontext():
+            state.save(out)
+
+    written = time.monotonic()
+
     for i, src in enumerate(sources, start=1):
         if should_stop and should_stop():
             summary.stopped_early = True
@@ -559,7 +571,14 @@ def run_job(
                     rec.preview = Path(rec.preview).relative_to(out.resolve()).as_posix()
         rec.page = i
         state.pages[src.key] = rec
-        finalize()
+        # state.json after every page, so a crash loses nothing and a re-run resumes.
+        # The combined files only every few seconds: rewriting them all after each of
+        # 400 pages made each page slower than the one before.
+        if time.monotonic() - written >= OUTPUTS_EVERY:
+            finalize()
+            written = time.monotonic()
+        else:
+            save_state()
         if on_page:
             on_page(rec, i, len(sources), resumed)
 
