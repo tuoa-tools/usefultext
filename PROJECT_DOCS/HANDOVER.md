@@ -65,7 +65,8 @@ Evaluation: `.venv/bin/python tools/eval_models.py`
    never written without that flag.
 
 After every page the job re-runs header/footer detection across all pages
-read so far, saves `state.json`, and regenerates every output file. A re-run
+read so far and saves `state.json`; the other output files are rewritten every
+15 s and at the end (see §9). A re-run
 skips unchanged files; `--force` redoes them; `--sort printed` reorders by
 the page numbers found in footers, filling gaps with un-numbered pages.
 
@@ -208,8 +209,6 @@ what can be seen. `outputs.alt_text_csv` is the InDesign export. This takes
 
 **Still to do.**
 
-- Run the release workflow on a branch (`workflow_dispatch`) before tagging:
-  only the Intel Mac build has been tried.
 - Scanned tables without gridlines can run close columns together.
 - Tables in photos (not PDFs) are still read line by line.
 - Markdown and Word get one line per row, not real tables.
@@ -250,3 +249,21 @@ looks across pages, runs over the kept results. Reading saves state.json after
 every page and the other files every 15 s. While a document is read, its
 counts are updated every 5 s and its warnings every 30 s.
 
+## 10. Releases when GitHub has no Apple Silicon Mac (2026-12-28)
+
+GitHub is often short of Apple Silicon Macs: a job waits 15 minutes, gives up
+without starting ("The job was not acquired by Runner"), sometimes for days.
+That held up v0.4.0 and failed v0.4.2's first build, and it failed CI too.
+
+- CI tests macOS on `macos-15-intel`, like Adam's Mac. Apple Silicon is still
+  built and smoke-tested at release time.
+- A tag builds all four downloads. The release is published if Windows, Linux
+  and Intel Mac are there (`scripts/release_plan.py check`); Apple Silicon may
+  follow.
+- Every 4 hours a scheduled run looks at the latest release and builds what it
+  is missing, attaching it to the release. After three days it fails once with a
+  message and stops; run Release by hand with the tag to try again.
+- Run Release by hand without a tag for a test build of a branch.
+- GitHub supports Intel Macs until fall 2027 (`macos-15-intel` is the last).
+  Then CI goes back to `macos-latest`, and the Intel download has to be built on
+  an Intel Mac or dropped.
