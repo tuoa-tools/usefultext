@@ -10,7 +10,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest] # macos-latest is Apple Silicon
+        os: [ubuntu-latest, windows-latest, macos-15-intel] # Intel: Apple Silicon Macs are often unavailable; GitHub retires Intel in fall 2027, then use macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

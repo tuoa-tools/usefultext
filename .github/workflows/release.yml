@@ -1,28 +1,58 @@
 name: Release
 
+# A tag builds every download and publishes the release. GitHub is often short of Apple
+# Silicon Macs, so the release does not wait for that one: every few hours a scheduled run
+# builds whatever the latest release is missing and attaches it (scripts/release_plan.py).
+# Run by hand without a tag for a test build of a branch, or with a tag to fill in that
+# release's missing downloads.
+
 on:
   push:
     tags: ["v*"]
+  schedule:
+    - cron: "17 */4 * * *" # every 4 hours; matches EVERY in scripts/release_plan.py
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to fill in (e.g. v0.4.2); leave empty for a test build"
+        required: false
+        default: ""
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref || 'fill' }}
+  cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+      ref: ${{ steps.plan.outputs.ref }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: python3 scripts/release_plan.py
+
   build:
     name: build (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: windows-x64
-          - os: ubuntu-22.04 # older glibc = runs on more distros
-            name: linux-x64
-          - os: macos-15-intel # Adam's Mac is Intel
-            name: macos-x64
-          - os: macos-latest # Apple Silicon
-            name: macos-arm64
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -55,8 +85,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:APP_VERSION = "${{ github.ref_name }}".TrimStart("v")
-          if (-not $env:APP_VERSION -or $env:APP_VERSION -eq "main") { $env:APP_VERSION = "0.0.0" }
+          $env:APP_VERSION = "${{ needs.plan.outputs.tag }}".TrimStart("v")
+          if (-not $env:APP_VERSION) { $env:APP_VERSION = "0.0.0" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\windows.iss
 
       - name: Bundle with PyInstaller
@@ -88,8 +118,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [plan, build]
+    if: always() && needs.plan.outputs.mode == 'new' && needs.build.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,9 +129,32 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Check every download that cannot follow later is here
+        run: python3 scripts/release_plan.py check artifacts
       - uses: softprops/action-gh-release@v3
         with:
-          name: UsefulText ${{ github.ref_name }}
+          name: UsefulText ${{ needs.plan.outputs.tag }}
           files: artifacts/UsefulText-*
           body_path: packaging/RELEASE_NOTES.md
           generate_release_notes: true
+
+  fill:
+    needs: [plan, build]
+    if: always() && needs.plan.outputs.mode == 'fill' && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Attach what was built to ${{ needs.plan.outputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(artifacts/UsefulText-*)
+          if [ ${#files[@]} -eq 0 ]; then echo "Nothing built this time; the next run tries again."; exit 0; fi
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
